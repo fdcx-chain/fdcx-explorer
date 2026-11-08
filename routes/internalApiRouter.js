@@ -291,6 +291,11 @@ router.get("/build-mempool-summary", asyncHandler(async (req, res, next) => {
 	} catch (err) {
 		utils.logError("329r7whegee", err);
 
+		// this route answers after the build: the page waits for this answer
+		if (!res.headersSent) {
+			res.json({success:false, error:"The summary could not be built, please try again shortly."});
+		}
+
 	} finally {
 		buildDone();
 	}
@@ -378,6 +383,9 @@ router.get("/build-mining-summary/:startBlock/:endBlock", asyncHandler(async (re
 
 	} catch (err) {
 		utils.logError("4328943ryh44", err);
+
+		// the page polls the status: tell it the build failed
+		keep(miningSummaryStatuses, statusId, {error:"The summary could not be built, please try again shortly."});
 
 	} finally {
 		buildDone();

@@ -1353,18 +1353,26 @@ router.get("/predicted-blocks-old", asyncHandler(async (req, res, next) => {
 router.get("/block-analysis/:blockHashOrHeight", function(req, res, next) {
 	let blockHashOrHeight = utils.asHashOrHeight(req.params.blockHashOrHeight);
 
+	// unknown height or hash: a 404 page (the view needs a block)
+	let blockNotFound = function() {
+		let err = new Error("No block found for: " + String(req.params.blockHashOrHeight).substring(0, 64));
+		err.status = 404;
+
+		next(err);
+	};
+
 	let goWithBlockHash = function(blockHash) {
 		res.locals.blockHash = blockHash;
 
 		res.locals.result = {};
 
-		let txResults = [];
-
-		let promises = [];
-
-		res.locals.result = {};
-
 		coreApi.getBlockByHash(blockHash).then(function(block) {
+			if (!block) {
+				blockNotFound();
+
+				return;
+			}
+
 			res.locals.block = block;
 			res.locals.result.getblock = block;
 
@@ -1372,19 +1380,20 @@ router.get("/block-analysis/:blockHashOrHeight", function(req, res, next) {
 
 			next();
 
-		}).catch(function(err) {
-			res.locals.pageErrors.push(utils.logError("943h84ehedr", err));
-
-			res.render("block-analysis");
-
-			next();
-		});
+		}).catch(blockNotFound);
 	};
 
 	if (!isNaN(blockHashOrHeight)) {
 		coreApi.getBlockByHeight(parseInt(blockHashOrHeight)).then(function(blockByHeight) {
+			if (!blockByHeight || !blockByHeight.hash) {
+				blockNotFound();
+
+				return;
+			}
+
 			goWithBlockHash(blockByHeight.hash);
-		});
+
+		}).catch(blockNotFound);
 	} else {
 		goWithBlockHash(blockHashOrHeight);
 	}
@@ -1838,9 +1847,7 @@ router.get("/next-halving", asyncHandler(async (req, res, next) => {
 
 router.get("/rpc-terminal", function(req, res, next) {
 	if (!config.demoSite && !req.authenticated) {
-		res.send("RPC Terminal / Browser require authentication. Set an authentication password via the 'BTCEXP_BASIC_AUTH_PASSWORD' environment variable (see .env-sample file for more info).");
-		
-		next();
+		res.status(404).send("Not found.");
 
 		return;
 	}
@@ -1852,9 +1859,7 @@ router.get("/rpc-terminal", function(req, res, next) {
 
 router.post("/rpc-terminal", asyncHandler(async (req, res, next) => {
 	if (!config.demoSite && !req.authenticated) {
-		res.send("RPC Terminal / Browser require authentication. Set an authentication password via the 'BTCEXP_BASIC_AUTH_PASSWORD' environment variable (see .env-sample file for more info).");
-
-		next();
+		res.status(404).send("Not found.");
 
 		return;
 	}
@@ -1912,9 +1917,7 @@ router.post("/rpc-terminal", asyncHandler(async (req, res, next) => {
 
 router.get("/rpc-browser", asyncHandler(async (req, res, next) => {
 	if (!config.demoSite && !req.authenticated) {
-		res.send("RPC Terminal / Browser require authentication. Set an authentication password via the 'BTCEXP_BASIC_AUTH_PASSWORD' environment variable (see .env-sample file for more info).");
-
-		next();
+		res.status(404).send("Not found.");
 
 		return;
 	}

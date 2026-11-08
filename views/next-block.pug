@@ -89,7 +89,8 @@ block content
 
 
 		+pageTab("JSON")
-			- var x = blockTemplate;
+			//- a copy: the template object is shared through the RPC cache
+			- var x = Object.assign({}, blockTemplate);
 			- delete x.transactions;
 
 			+contentSection("Template Details")

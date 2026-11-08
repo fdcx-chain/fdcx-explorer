@@ -243,13 +243,14 @@ block content
 												span  argument, to support longer transaction histories.
 
 										else if (err == "No address API configured")
-											.mb-2 No address API is configured.
-											.mb-0 See .env-sample in the explorer folder for help setting up an address API.
+											.mb-0 Transaction history for addresses is not available on this explorer yet.
 
 										else
 											span.text-danger Error retrieving transaction history (##{errIndex + 1})
-											pre
-												code.json #{JSON.stringify(err, null, 4)}
+											//- the raw error can carry server details: for a logged-in admin only
+											if (adminMenuLink)
+												pre
+													code.json #{JSON.stringify(err, null, 4)}
 
 							else if (!global.txindexAvailable && transactions.length == 0)
 								+contentSection

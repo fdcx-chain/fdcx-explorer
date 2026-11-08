@@ -211,7 +211,8 @@ block endOfBody
 		var summary = null;
 
 		$(document).ready(function() {
-			statusInterval = setInterval(function() { updateStatus(); }, 125);
+			// twice a second: the progress polls count toward the visitor's API rate limit
+			statusInterval = setInterval(function() { updateStatus(); }, 500);
 
 			loadMempool();
 		});
@@ -253,7 +254,10 @@ block endOfBody
 						});
 					}
 				}
-			}).fail((a, b, c) => {
+			}).fail((jqXHR) => {
+				if (jqXHR.status == 429) {
+					stopLoading("Too many requests, please try again in a few minutes.");
+				}
 			}).always(() => {
 			});
 		}
@@ -263,15 +267,45 @@ block endOfBody
 				url: `./internal-api/build-mempool-summary?statusId=${statusId}`
 
 			}).done((buildResult) => {
-				// we update status elsewhere, this call just kicks off the build
+				// this call answers when the build is done; progress and the summary come from updateStatus
+				if (!buildResult || buildResult.success === false) {
+					stopLoading((buildResult && buildResult.error) || "The summary could not be built, please try again shortly.");
+
+					return;
+				}
+
+				$.ajax({
+					url: `./internal-api/mempool-summary-status?statusId=${statusId}`
+
+				}).done((res) => {
+					// an empty mempool never shows progress
+					if (res && res.count === 0) {
+						stopLoading("The mempool is empty.");
+					}
+				});
 
 			}).fail((jqXHR, textStatus, errorThrown) => {
+				clearInterval(statusInterval);
+
+				if (jqXHR.status == 429) {
+					stopLoading("Too many requests, please try again in a few minutes.");
+
+					return;
+				}
+
 				$(".loading-error").html(`<h6 class='mt-4 text-danger'>Failed loading mempool:</h6><pre><code class='json'>${JSON.stringify(textStatus)}</code></pre><pre><code class='json'>${JSON.stringify(errorThrown)}</code></pre>`);
 
 				hljs.highlightAll();
 
 			}).always(() => {
 			});
+		}
+
+		// stop polling and show a plain message in place of the progress bar
+		function stopLoading(message) {
+			clearInterval(statusInterval);
+
+			$("#progress-wrapper .card-body").empty().append($("<span class='fw-bold'></span>").text(message));
 		}
 
 		function displaySummaryData(summary) {

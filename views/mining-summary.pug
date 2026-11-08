@@ -107,13 +107,19 @@ block endOfBody
 				url: `./internal-api/mining-summary-status?statusId=${statusId}`
 
 			}).done((res) => {
+				if (res.error) {
+					stopLoading(res.error);
+
+					return;
+				}
+
 				if (!res.count) {
 					// not started yet
 					return;
 				}
 
 				var percent = new Decimal(res.done).dividedBy(res.count).times(100);
-				
+
 				$("#data-progress").css("width", `${percent.toDP(0)}%`);
 				$("#progress-text").html(`<span class='fw-bold d-inline-block' style='width: 55px;'>${percent.toDP(1)}%</span><span class='small fw-light ms-2'>(${res.done.toLocaleString()} of ${res.count.toLocaleString()})</span>`);
 
@@ -137,23 +143,49 @@ block endOfBody
 						// nothing
 					});
 				}
-			}).fail((a, b, c) => {
+			}).fail((jqXHR) => {
+				if (jqXHR.status == 429) {
+					stopLoading("Too many requests, please try again in a few minutes.");
+				}
 			}).always(() => {
 			});
+		}
+
+		// stop polling and show a plain message in place of the progress text
+		function stopLoading(message) {
+			clearInterval(statusInterval);
+
+			$("#progress-wrapper .spinner-border").hide();
+			$("#progress-text").text(message);
 		}
 
 		function loadMiningData(startBlock, endBlock) {
 			statusId = Math.random().toString(36).substr(2, 5);
 
-			statusInterval = setInterval(function() { updateStatus(); }, 125);
+			clearInterval(statusInterval);
+
+			$("#progress-wrapper .spinner-border").show();
+			$("#progress-text").text("...");
+
+			// twice a second: the progress polls count toward the visitor's API rate limit
+			statusInterval = setInterval(function() { updateStatus(); }, 500);
 
 			$.ajax({
 				url: `./internal-api/build-mining-summary/${startBlock}/${endBlock}?statusId=${statusId}`
 
 			}).done((buildResult) => {
-				// we update status elsewhere, this call just kicks off the build
+				// this call only starts the build ("Busy" when too many run at once); progress comes from updateStatus
+				if (!buildResult || buildResult.success === false) {
+					stopLoading((buildResult && buildResult.error) || "The summary could not be built, please try again shortly.");
+				}
 
 			}).fail((jqXHR, textStatus, errorThrown) => {
+				if (jqXHR.status == 429) {
+					stopLoading("Too many requests, please try again in a few minutes.");
+
+					return;
+				}
+
 				console.log("Error: " + textStatus);
 				console.log("Error details: ", errorThrown);
 

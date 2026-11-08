@@ -31,12 +31,11 @@ block content
 			+contentSection("Status")
 				| #{error.status}
 
-		+contentSection("Stack")
-			if (error.stack)
+		//- stack and error object only when the error handler passes them (development), never empty rows
+		if (error.stack)
+			+contentSection("Stack")
 				pre.text-tiny(style="white-space: pre;") #{error.stack}
 
-			else
-				span.text-muted (unavailable)
-
-		+contentSection("Error Object")
-			pre #{JSON.stringify(error, null, 4)}
+		if (Object.keys(error).length > 0)
+			+contentSection("Error Object")
+				pre #{JSON.stringify(error, null, 4)}
