@@ -10,7 +10,10 @@ block content
 		pre
 			code.json #{JSON.stringify(txStatResults, null, 4)}
 
-	if (true)
+	if (!txStats || !txStatsDay || !txStatsWeek || !txStatsMonth || !txStatsYear)
+		.alert.alert-info Not enough blocks yet for transaction stats.
+
+	else
 		if (false)
 			#{JSON.stringify(txStats.txCounts.length)}
 

@@ -34,7 +34,12 @@ block content
 
 					.row.p-2
 						.col-md-3
-							a(href=(item.testUrl ? `.${apiBaseUrl}${item.testUrl}` : `.${apiBaseUrl}${item.url}`), target="_blank") #{apiBaseUrl}#{item.url}
+							//- example link with the running chain's values; no link when the URL needs a value and there is no example
+							- var examplePath = item.testUrl ? item.testUrl.replace("$GENESIS_HASH", coinConfig.genesisBlockHashesByNetwork[activeBlockchain]).replace("$GENESIS_TXID", coinConfig.genesisCoinbaseTransactionIdsByNetwork[activeBlockchain]) : (item.url.includes("$") ? null : item.url);
+							if (examplePath)
+								a(href=`.${apiBaseUrl}${examplePath}`, target="_blank") #{apiBaseUrl}#{item.url}
+							else
+								span #{apiBaseUrl}#{item.url}
 
 						.col-md-9
 							

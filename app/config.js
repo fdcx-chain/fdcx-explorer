@@ -146,13 +146,18 @@ module.exports = {
 		"generate",
 		"generatetoaddress",
 		"getaccountaddrss",
+		"getaddednodeinfo",       // peer IP addresses
 		"getaddressesbyaccount",
 		"getbalance",
+		"getblocktemplate",       // heavy, used internally by the Next Block pages
 		"getnewaddress",
+		"getnodeaddresses",       // peer IP addresses
+		"getpeerinfo",            // peer IP addresses
 		"getrawchangeaddress",
 		"getreceivedbyaccount",
 		"getreceivedbyaddress",
 		"gettransaction",
+		"gettxoutsetinfo",        // heavy (scans the UTXO set), used internally and cached
 		"getunconfirmedbalance",
 		"getwalletinfo",
 		"importaddress",
@@ -165,6 +170,7 @@ module.exports = {
 		"keypoolrefill",
 		"listaccounts",
 		"listaddressgroupings",
+		"listbanned",             // peer IP addresses
 		"listlockunspent",
 		"listreceivedbyaccount",
 		"listreceivedbyaddress",

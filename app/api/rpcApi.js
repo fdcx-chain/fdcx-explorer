@@ -111,7 +111,7 @@ function getSmartFeeEstimate(mode="CONSERVATIVE", confTargetBlockCount) {
 	return getRpcDataWithParams({method:"estimatesmartfee", parameters:[confTargetBlockCount, mode]});
 }
 
-function getNetworkHashrate(blockCount=144) {
+function getNetworkHashrate(blockCount=(24 * 60 * 60 / coinConfig.targetBlockTimeSeconds)) {
 	return getRpcDataWithParams({method:"getnetworkhashps", parameters:[blockCount]});
 }
 

@@ -208,8 +208,8 @@ router.get("/tx/:txid", asyncHandler(async (req, res, next) => {
 
 router.get("/tx/volume/24h", function(req, res, next) {
 	try {
-		if (networkVolume && networkVolume.d1 && networkVolume.d1.amt) {
-			let currencyValue = parseInt(networkVolume.d1.amt);
+		if (global.networkVolume && global.networkVolume.d1 && global.networkVolume.d1.amt) {
+			let currencyValue = parseInt(global.networkVolume.d1.amt);
 
 			res.json({"24h": currencyValue});
 
@@ -276,19 +276,16 @@ router.get("/blockchain/next-halving", asyncHandler(async (req, res, next) => {
 		res.locals.getblockchaininfo = getblockchaininfo;
 		res.locals.difficultyPeriod = parseInt(Math.floor(getblockchaininfo.blocks / coinConfig.difficultyAdjustmentBlockCount));
 
-		let blockHeights = [];
-		if (getblockchaininfo.blocks) {
-			for (let i = 0; i < 1; i++) {
-				blockHeights.push(getblockchaininfo.blocks - i);
-			}
-		} else if (global.activeBlockchain == "regtest") {
-			// hack: default regtest node returns getblockchaininfo.blocks=0, despite
-			// having a genesis block; hack this to display the genesis block
-			blockHeights.push(0);
-		}
+		// the tip block (height 0 = the genesis block on a fresh chain)
+		let blockHeights = [getblockchaininfo.blocks];
 
 		promises.push(utils.timePromise("homepage.getBlockHeaderByHeight", async () => {
 			let h = coinConfig.difficultyAdjustmentBlockCount * res.locals.difficultyPeriod;
+			// period 0 is measured from block 1: the genesis timestamp can be far older than the chain
+			// (FDCX testnet keeps Bitcoin's 2011 genesis time), which would skew the pace for the whole period
+			if (h == 0 && getblockchaininfo.blocks >= 1) {
+				h = 1;
+			}
 			res.locals.difficultyPeriodFirstBlockHeader = await coreApi.getBlockHeaderByHeight(h);
 		}));
 
@@ -350,10 +347,8 @@ router.get("/address/:address", asyncHandler(async (req, res, next) => {
 
 		res.locals.maxTxOutputDisplayCount = config.site.addressPage.txOutputMaxDefaultDisplay;
 
-		
-		if (req.query.limit) {
-			limit = parseInt(req.query.limit);
-		}
+		// every transaction costs address API + RPC calls: bounded per request
+		limit = utils.queryInt(req.query.limit, limit, 1, 50);
 
 		if (req.query.offset) {
 			offset = parseInt(req.query.offset);
@@ -507,11 +502,9 @@ router.get("/xyzpub/:extendedPubkey", asyncHandler(async (req, res, next) => {
 		res.locals.extendedPubkey = extendedPubkey;
 
 		
-		let limit = 20;
-		if (req.query.limit) {
-			limit = parseInt(req.query.limit);
-		}
-		
+		// each address costs a key derivation: bounded per request
+		let limit = utils.queryInt(req.query.limit, 20, 1, 100);
+
 		let offset = 0;
 		if (req.query.offset) {
 			offset = parseInt(req.query.offset);
@@ -542,18 +535,19 @@ router.get("/xyzpub/:extendedPubkey", asyncHandler(async (req, res, next) => {
 }));
 
 router.get("/xyzpub/txids/:extendedPubkey", asyncHandler(async (req, res, next) => {
+	// the txids come from the address API (electrum); without one there is nothing to search
+	if (!config.addressApi) {
+		res.json({success:false, error:"No address API configured, so transactions per address are not available."});
+
+		return;
+	}
+
 	try {
 		const extendedPubkey = req.params.extendedPubkey;
 
-		let gapLimit = 20;
-		if (req.query.gapLimit) {
-			gapLimit = parseInt(req.query.gapLimit);
-		}
-
-		let limit = -1;
-		if (req.query.limit) {
-			limit = parseInt(req.query.limit);
-		}
+		// the search walks addresses until `gapLimit` unused ones in a row: bounded, like `limit` (-1 = all used)
+		let gapLimit = utils.queryInt(req.query.gapLimit, 20, 1, 100);
+		let limit = utils.queryInt(req.query.limit, -1, -1, 1000);
 		
 		const searchResult = await xyzpubApi.searchXpubTxids(extendedPubkey, gapLimit, limit);
 
@@ -598,16 +592,10 @@ router.get("/xyzpub/addresses/:extendedPubkey", asyncHandler(async (req, res, ne
 			receiveOrChange = parseInt(req.query.receiveOrChange);
 		}
 
-		let limit = 10;
-		if (req.query.limit) {
-			limit = parseInt(req.query.limit);
-		}
+		// each address costs a key derivation: bounded per request
+		let limit = utils.queryInt(req.query.limit, 10, 1, 100);
+		let offset = utils.queryInt(req.query.offset, 0, 0, Number.MAX_SAFE_INTEGER);
 
-		let offset = 0;
-		if (req.query.offset) {
-			offset = parseInt(req.query.offset);
-		}
-		
 		const xyzpubResult = await xyzpubApi.getXpubAddresses(extendedPubkey, receiveOrChange, limit, offset);
 		
 		if (xyzpubResult){
@@ -724,6 +712,11 @@ router.get("/mining/diff-adj-estimate", asyncHandler(async (req, res, next) => {
 	
 	promises.push(utils.timePromise("api.diff-adj-est.getBlockHeaderByHeight2", async () => {
 		let h = coinConfig.difficultyAdjustmentBlockCount * difficultyPeriod;
+		// period 0 is measured from block 1: the genesis timestamp can be far older than the chain
+		// (FDCX testnet keeps Bitcoin's 2011 genesis time), which would skew the pace for the whole period
+		if (h == 0 && getblockchaininfo.blocks >= 1) {
+			h = 1;
+		}
 		difficultyPeriodFirstBlockHeader = await coreApi.getBlockHeaderByHeight(h);
 	}, perfResults));
 
@@ -737,6 +730,13 @@ router.get("/mining/diff-adj-estimate", asyncHandler(async (req, res, next) => {
 	let dt = new Date().getTime() / 1000 - firstBlockHeader.time;
 	let predictedBlockCount = dt / coinConfig.targetBlockTimeSeconds;
 	let timePerBlock2 = dt / heightDiff;
+
+	// same rule as the homepage (utils.difficultyAdjustmentEstimates): no estimate before 30+ blocks
+	if (blockCount <= 30) {
+		res.json({success:false, error:"Not enough blocks in the current difficulty period for an estimate yet."});
+
+		return;
+	}
 
 	let blockRatioPercent = new Decimal(blockCount / predictedBlockCount).times(100);
 	if (blockRatioPercent > 400) {
@@ -853,7 +853,7 @@ router.get("/mining/miner-summary", asyncHandler(async (req, res, next) => {
 			let days = parseInt(match[1]);
 			let getblockchaininfo = await coreApi.getBlockchainInfo();
 
-			startHeight = getblockchaininfo.blocks - 144 * days;
+			startHeight = Math.max(0, getblockchaininfo.blocks - (24 * 60 * 60 / coinConfig.targetBlockTimeSeconds) * days);
 			endHeight = getblockchaininfo.blocks;
 		}
 	} else if (req.query.startHeight && req.query.endHeight) {
@@ -884,8 +884,16 @@ router.get("/mempool/summary", function(req, res, next) {
 	}).catch(next);
 });
 
+router.get("/mempool/count", function(req, res, next) {
+	coreApi.getMempoolInfo().then(function(info){
+		res.json(info.size);
+	}).catch(next);
+});
+
 router.get("/mempool/fees", asyncHandler(async (req, res, next) => {
-	let feeConfTargets = [1, 3, 6, 144];	
+	// targets in blocks: next block, ~30 min, ~1 hour, ~1 day (estimatesmartfee takes at most 1008)
+	let blocksPerHour = Math.round(60 * 60 / coinConfig.targetBlockTimeSeconds);
+	let feeConfTargets = [1, Math.max(1, Math.round(blocksPerHour / 2)), blocksPerHour, Math.min(24 * blocksPerHour, 1008)];
 	let rawSmartFeeEstimates = await coreApi.getSmartFeeEstimates("CONSERVATIVE", feeConfTargets);
 	let smartFeeEstimates = {};
 	
@@ -899,10 +907,10 @@ router.get("/mempool/fees", asyncHandler(async (req, res, next) => {
 	}		
 		
 	let results = {
-		"nextBlock":{"smart":smartFeeEstimates[1]},
-		"30min":smartFeeEstimates[3],
-		"60min":smartFeeEstimates[6],
-		"1day":smartFeeEstimates[144]
+		"nextBlock":{"smart":smartFeeEstimates[feeConfTargets[0]]},
+		"30min":smartFeeEstimates[feeConfTargets[1]],
+		"60min":smartFeeEstimates[feeConfTargets[2]],
+		"1day":smartFeeEstimates[feeConfTargets[3]]
 	};
 
 	let nextBlockEstimate = await coreApi.getNextBlockEstimate();
@@ -958,13 +966,12 @@ router.get("/price/sats", function(req, res, next) {
 });
 
 router.get("/price/marketcap", function(req, res, next) {
-	let result = 0;
-
 	if (!global.exchangeRates) {
-		result.success = false;
-		result.error = "You have exchange-rate requests disabled (this is the default state; in your server configuration, you must set BTCEXP_NO_RATES to 'false', and ensure that BTCEXP_PRIVACY_MODE is also still its default value of 'false')"
+		res.json({success:false, error:"You have exchange-rate requests disabled (this is the default state; in your server configuration, you must set BTCEXP_NO_RATES to 'false', and ensure that BTCEXP_PRIVACY_MODE is also still its default value of 'false')"});
+
+		return;
 	}
-	
+
 	coreApi.getBlockchainInfo().then(function(getblockchaininfo){
 		let estimatedSupply = utils.estimatedSupply(getblockchaininfo.blocks);
 		let price = 0;

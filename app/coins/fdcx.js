@@ -114,7 +114,7 @@ module.exports = {
 		"regtest":"./img/network-regtest/coin-icon.svg"
 	},
 	coinColorsByNetwork: {
-		"main": "#0f8b8d",   // FDCX teal (brand); logos/icons are swapped to the FDCX mark in M10
+		"main": "#0f8b8d",   // FDCX teal (brand), same as the mark in public/img/network-*/ (share/pixmaps/fdcx-logo.svg)
 		"test": "#1daf00",
 		"signet": "#af008c",
 		"regtest": "#777"

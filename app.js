@@ -721,7 +721,7 @@ function refreshNetworkVolumes() {
 	coreApi.getBlockchainInfo().then(function(result) {
 		var promises = [];
 
-		var blocksPerDay = 144 + 20; // 20 block padding
+		var blocksPerDay = 24 * 60 * 60 / global.coinConfig.targetBlockTimeSeconds + 20; // 20 block padding
 
 		for (var i = 0; i < (blocksPerDay * 1); i++) {
 			if (result.blocks - i >= 0) {
@@ -1099,6 +1099,20 @@ expressApp.use(function(req, res, next) {
 	res.locals.uiTheme = userSettings.uiTheme;
 	res.locals.userTzOffset = userSettings.userTzOffset || "unset";
 	res.locals.browserTzOffset = userSettings.browserTzOffset || "0";
+
+	// tools a visitor cannot open are left out of the menus: Peers only on a private explorer
+	// (BTCEXP_BASIC_AUTH_PASSWORD), the RPC tools there or in demo mode (same rules as their routes)
+	res.locals.hiddenToolUrls = [];
+	if (!req.authenticated) {
+		res.locals.hiddenToolUrls.push("./peers");
+
+		if (!config.demoSite) {
+			res.locals.hiddenToolUrls.push("./rpc-browser", "./rpc-terminal");
+		}
+	}
+
+	// the admin pages have their own login (BTCEXP_ADMIN_PASSWORD), so the public menu does not link them
+	res.locals.adminMenuLink = !!req.authenticated;
 
 
 	if (!["/", "/connect"].includes(req.originalUrl)) {

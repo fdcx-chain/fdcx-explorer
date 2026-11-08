@@ -1,5 +1,8 @@
+// Example links ("testUrl") may use $GENESIS_HASH and $GENESIS_TXID: the API docs page fills in the
+// values of the chain the explorer runs on. Entries with a placeholder in "url" and no "testUrl" are
+// shown without a link.
 module.exports = {
-	"version": "2.0.0",
+	"version": "1.0.0",
 	"baseUrl": "/api",
 
 	"routes":[
@@ -8,28 +11,28 @@ module.exports = {
 			"category":"blocks",
 			"url":"/block/$HASH",
 			"desc":"Returns the details of the block with the given hash.",
-			"testUrl":"/block/0000000000000000001c8018d9cb3b742ef25114f27563e3fc4a1902167f9893"
+			"testUrl":"/block/$GENESIS_HASH"
 		},
 
 		{
 			"category":"blocks",
 			"url":"/block/$HEIGHT",
 			"desc":"Returns the details of the block at the given height.",
-			"testUrl":"/block/123456"
+			"testUrl":"/block/0"
 		},
-		
+
 		{
 			"category":"blocks",
 			"url":"/block/header/$HASH",
 			"desc":"Returns the details of the block header with the given hash.",
-			"testUrl":"/block/header/0000000000000000001c8018d9cb3b742ef25114f27563e3fc4a1902167f9893"
+			"testUrl":"/block/header/$GENESIS_HASH"
 		},
 
 		{
 			"category":"blocks",
 			"url":"/block/header/$HEIGHT",
 			"desc":"Returns the details of the block header at the given height.",
-			"testUrl":"/block/header/123456"
+			"testUrl":"/block/header/0"
 		},
 
 		{
@@ -46,7 +49,7 @@ module.exports = {
 			"category":"transactions",
 			"url":"/tx/$TXID",
 			"desc":"Returns the details of the transaction with the given txid.",
-			"testUrl": "/tx/f4184fc596403b9d638783cf57adfe4c75c605f6356fbc91338530e9831e9e16"
+			"testUrl": "/tx/$GENESIS_TXID"
 		},
 		{
 			"category":"transactions",
@@ -54,8 +57,8 @@ module.exports = {
 			"desc":"Returns total output of all transactions over the last 24hrs.",
 			"testUrl": "/tx/volume/24h",
 			"hideInSlowMode": true
-		},		
-		
+		},
+
 
 
 
@@ -63,7 +66,7 @@ module.exports = {
 		{
 			"category":"blockchain",
 			"url":"/blockchain/coins",
-			"desc":"Returns the current coin supply. An estimate using a checkpoint can be returned in 2 cases: on 'slow' devices, and before the UTXO Set snapshot is loaded."
+			"desc":"Returns the current coin supply: from the node's UTXO set snapshot once it is loaded, calculated from the emission schedule before that (type 'estimated')."
 		},
 		{
 			"category":"blockchain",
@@ -73,7 +76,7 @@ module.exports = {
 		{
 			"category":"blockchain",
 			"url":"/blockchain/next-halving",
-			"desc":"Returns details about the next, upcoming halving."
+			"desc":"Returns details about the emission end: FDCX has no halvings, so this is the first block without a subsidy, with an estimated date."
 		},
 
 
@@ -84,13 +87,12 @@ module.exports = {
 		{
 			"category":"addresses",
 			"url":"/address/$ADDRESS",
-			"desc":"Returns a summary of data pertaining to the given address. The output of this call will depend heavily on the configured 'Address API' (see .env-sample file). If an Address API is configured, transactions related to the given address will be returned (the below optional parameters apply to those transactions).",
+			"desc":"Returns a summary of data pertaining to the given address. Transactions of the address are only returned when an Address API (Electrum protocol server, see .env-sample) is configured; the optional parameters below apply to those transactions.",
 			"optionalParams": {
-				"limit":"Number of transactions to return",
+				"limit":"Number of transactions to return (at most 50)",
 				"offset":"Offset into transactions",
 				"sort":"Sorting direction for transactions ('desc'=new first, 'asc'=old first)"
-			},
-			"testUrl":"/address/34rng4QwB5pHUbGDJw1JxjLwgEU8TQuEqv"
+			}
 		},
 
 
@@ -103,10 +105,10 @@ module.exports = {
 			"url":"/xyzpub/$XPUB",
 			"desc":"Returns details for the specified extended public key, including related keys and addresses.",
 			"optionalParams": {
-				"limit":"The number of addresses to return",
+				"limit":"The number of addresses to return (at most 100)",
 				"offset":"Offset into the list of addresses"
 			},
-			"testUrl": "/util/xyzpub/xpub6EuV33a2DXxAhoJTRTnr8qnysu81AA4YHpLY6o8NiGkEJ8KADJ35T64eJsStWsmRf1xXkEANVjXFXnaUKbRtFwuSPCLfDdZwYNZToh4LBCd"
+			"testUrl": "/xyzpub/xpub6EuV33a2DXxAhoJTRTnr8qnysu81AA4YHpLY6o8NiGkEJ8KADJ35T64eJsStWsmRf1xXkEANVjXFXnaUKbRtFwuSPCLfDdZwYNZToh4LBCd"
 		},
 		{
 			"category":"xpubs",
@@ -114,7 +116,7 @@ module.exports = {
 			"desc":"Returns a list of addresses derived from the given [xyz]pub.",
 			"optionalParams": {
 				"receiveOrChange":"0 for 'receive' addresses (default); 1 for 'change' addresses",
-				"limit":"Number of addresses to return",
+				"limit":"Number of addresses to return (at most 100)",
 				"offset":"Offset into addresses"
 			},
 			"testUrl":"/xyzpub/addresses/xpub6EuV33a2DXxAhoJTRTnr8qnysu81AA4YHpLY6o8NiGkEJ8KADJ35T64eJsStWsmRf1xXkEANVjXFXnaUKbRtFwuSPCLfDdZwYNZToh4LBCd"
@@ -122,10 +124,10 @@ module.exports = {
 		{
 			"category":"xpubs",
 			"url":"/xyzpub/txids/$XPUB",
-			"desc":"Returns a list of transaction IDs associated with the given [xyz]pub.",
+			"desc":"Returns a list of transaction IDs associated with the given [xyz]pub. Needs an Address API (Electrum protocol server, see .env-sample).",
 			"optionalParams": {
-				"gapLimit":"Limit of empty addresses to end searching for transactions (default: 20)",
-				"addressLimit":"Forced limit on the number of addresses to search through (both 'receive' and 'change' addresses up to this number will be searched)"
+				"gapLimit":"Number of unused addresses in a row that ends the search (default 20, at most 100)",
+				"limit":"Forced limit on the number of addresses to search through, both 'receive' and 'change' (at most 1000)"
 			},
 			"testUrl":"/xyzpub/txids/xpub6EuV33a2DXxAhoJTRTnr8qnysu81AA4YHpLY6o8NiGkEJ8KADJ35T64eJsStWsmRf1xXkEANVjXFXnaUKbRtFwuSPCLfDdZwYNZToh4LBCd"
 		},
@@ -142,7 +144,7 @@ module.exports = {
 		{
 			"category":"mining",
 			"url":"/mining/diff-adj-estimate",
-			"desc":"Returns the current estimate for the next difficulty adjustment as a percentage."
+			"desc":"Returns the current estimate for the next difficulty adjustment as a percentage (once the current difficulty period has 30+ blocks)."
 		},
 		{
 			"category":"mining",
@@ -157,13 +159,12 @@ module.exports = {
 		{
 			"category":"mining",
 			"url":"/mining/next-block/includes/$TXID",
-			"desc":"Returns whether the specified transaction ID is included in the estimated next block to be mined (produced via getblocktemplate).",
-			"testUrl":"/mining/next-block/includes/yourTxId"
+			"desc":"Returns whether the specified transaction ID is included in the estimated next block to be mined (produced via getblocktemplate)."
 		},
 		{
 			"category":"mining",
 			"url":"/mining/miner-summary",
-			"desc":"Returns whether the specified transaction ID is included in the estimated next block to be mined (produced via getblocktemplate).",
+			"desc":"Returns which miners mined the blocks of the given period, with their block counts, subsidies and fees.",
 			"optionalParams": {
 				"since":"Use the form 'Nd' to specify the number of day to look back (e.g. 'since=7d' will analyze the last 7 days)",
 				"startHeight+endHeight":"Use these 2 parameters to specify a custom start/end height (e.g. 'startHeight=0&endHeight=24' to analyze the first 25 blocks)"
@@ -190,7 +191,7 @@ module.exports = {
 		{
 			"category":"mempool",
 			"url":"/mempool/fees",
-			"desc":"Returns recommended fee rates in sats/vB for next block, ~30 min, 1 hr, and 1 day.",
+			"desc":"Returns recommended fee rates in fearcent/vB for the next block, ~30 min, ~1 hr, and ~1 day (at most 1008 blocks, the node's estimate limit).",
 			"example": {"nextBlock":17,"30min":9,"60min":9,"1day":9}
 		},
 
@@ -200,7 +201,7 @@ module.exports = {
 		{
 			"category":"price",
 			"url":"/price",
-			"desc":"Returns the price of 1 coin, in USD, EUR, GBP, and XAU",
+			"desc":"Returns the price of 1 FDCX, in USD, EUR, GBP, and XAU. Not available yet: FDCX has no price feed.",
 			"optionalParams": {
 				"format":"Set to 'true' to include thousands-separator formatting in results"
 			}
@@ -208,12 +209,12 @@ module.exports = {
 		{
 			"category":"price",
 			"url":"/price/marketcap",
-			"desc":"Returns the market cap, in USD, EUR, GBP, XAU",
+			"desc":"Returns the market cap, in USD, EUR, GBP, XAU. Not available yet: FDCX has no price feed.",
 		},
 		{
 			"category":"price",
 			"url":"/price/sats",
-			"desc":"Returns the price of 1 unit of [USD, EUR, GBP, XAU] (e.g. 1 \"usd\") in satoshis (aka \"Moscow Time\")",
+			"desc":"Returns the price of 1 unit of [USD, EUR, GBP, XAU] (e.g. 1 \"usd\") in fearcents. Not available yet: FDCX has no price feed.",
 		},
 
 

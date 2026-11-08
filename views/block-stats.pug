@@ -161,6 +161,9 @@ block endOfBody
 		});
 
 		function getData(blockStart, count, chunkSize) {
+			// never below the genesis block (a young chain has fewer blocks than the time range)
+			count = Math.min(count, blockStart + 1);
+
 			$("#time-range-buttons .block-count-btn").addClass("disabled");
 			$("#block-selections-buttons .dropdown-item").addClass("disabled");
 
@@ -429,6 +432,6 @@ block endOfBody
 	if (rpcApiUnsupportedError == null)
 		script.
 			$(document).ready(function() {
-				getData(currentBlockHeight, 144, 15);
+				getData(currentBlockHeight, !{24 * 60 * 60 / coinConfig.targetBlockTimeSeconds}, 15);
 			});
 		

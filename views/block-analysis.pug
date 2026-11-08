@@ -768,22 +768,22 @@ block endOfBody
 				var feeRate = new Decimal(txSummary.totalFee).times(satsMultiplier).dividedBy(txSummary.vsize ? txSummary.vsize : txSummary.size);
 				var size = new Decimal(txSummary.vsize ? txSummary.vsize : txSummary.size);
 
-				var valueBucket = parseInt(distributionBucketCount * valueSats / topValueSats);
+				var valueBucket = Math.floor(distributionBucketCount * valueSats / topValueSats);
 				if (valueBucket >= distributionBucketCount) {
 					valueBucket = distributionBucketCount - 1;
 				}
 
-				var feeBucket = parseInt(distributionBucketCount * feeSats / topFeeSats);
+				var feeBucket = Math.floor(distributionBucketCount * feeSats / topFeeSats);
 				if (feeBucket >= distributionBucketCount) {
 					feeBucket = distributionBucketCount - 1;
 				}
 
-				var feeRateBucket = parseInt(distributionBucketCount * feeRate / topFeeRateInt);
+				var feeRateBucket = Math.floor(distributionBucketCount * feeRate / topFeeRateInt);
 				if (feeRateBucket >= distributionBucketCount) {
 					feeRateBucket = distributionBucketCount - 1;
 				}
 
-				var sizeBucket = parseInt(distributionBucketCount * size / topSize);
+				var sizeBucket = Math.floor(distributionBucketCount * size / topSize);
 				if (sizeBucket >= distributionBucketCount) {
 					sizeBucket = distributionBucketCount - 1;
 				}

@@ -170,14 +170,76 @@ function redirectToConnectPageIfNeeded(req, res) {
 
 function formatHex(hex, outputFormat="utf8") {
 	if (outputFormat == "text") {
-		// only the readable runs of 4+ characters (like `strings`), for mostly-binary data such as
-		// coinbase scripts: "02ac00…08666463…" -> "fdcxpool /mined by FearDC/"; empty if none
-		let runs = Buffer.from(hex, "hex").toString("utf8").match(/[\x20-\x7e -￼]{4,}/g);
+		// only the readable runs of 4+ characters (like `strings`), for mostly-binary data:
+		// "02ac00…08666463…" -> "fdcxpool /mined by FearDC/"; empty if none
+		return readableRuns(Buffer.from(hex, "hex"));
+	}
 
-		return runs ? runs.map(run => run.trim()).filter(Boolean).join(" ") : "";
+	if (outputFormat == "script") {
+		// a script (coinbase scriptSig): the readable runs of each pushed item, so push-length bytes
+		// never join the text (the genesis "The Times…" push has length 0x45 = "E"); bytes that are not
+		// a clean push sequence fall back to "text"
+		let items = scriptPushes(Buffer.from(hex, "hex"));
+		if (items == null) {
+			return formatHex(hex, "text");
+		}
+
+		return items.map(item => readableRuns(item)).filter(Boolean).join(" ");
 	}
 
 	return Buffer.from(hex, "hex").toString(outputFormat);
+}
+
+// printable ASCII (space..~) and any non-control character from U+00A0 up to U+FFFC, 4 or more in a row
+const readableCharsRegex = new RegExp("[ -~" + String.fromCharCode(0xa0) + "-" + String.fromCharCode(0xfffc) + "]{4,}", "g");
+
+function readableRuns(buf) {
+	let runs = buf.toString("utf8").match(readableCharsRegex);
+
+	return runs ? runs.map(run => run.trim()).filter(Boolean).join(" ") : "";
+}
+
+// data of each push in a script (OP_0/OP_1..16 and other opcodes push no data bytes), or null when
+// a push runs past the end
+function scriptPushes(buf) {
+	let items = [];
+	let i = 0;
+
+	while (i < buf.length) {
+		let op = buf[i++];
+		let n = 0;
+
+		if (op >= 0x01 && op <= 0x4b) {
+			n = op;
+
+		} else if (op == 0x4c) {
+			if (i + 1 > buf.length) return null;
+			n = buf[i];
+			i += 1;
+
+		} else if (op == 0x4d) {
+			if (i + 2 > buf.length) return null;
+			n = buf.readUInt16LE(i);
+			i += 2;
+
+		} else if (op == 0x4e) {
+			if (i + 4 > buf.length) return null;
+			n = buf.readUInt32LE(i);
+			i += 4;
+		}
+
+		if (i + n > buf.length) {
+			return null;
+		}
+
+		if (n > 0) {
+			items.push(buf.subarray(i, i + n));
+		}
+
+		i += n;
+	}
+
+	return items;
 }
 
 function splitArrayIntoChunks(array, chunkSize) {
@@ -678,7 +740,8 @@ function getTxTotalInputOutputValues(tx, txInputs, blockHeight) {
 }
 
 function getBlockTotalFeesFromCoinbaseTxAndBlockHeight(coinbaseTx, blockHeight) {
-	if (coinbaseTx == null) {
+	// the genesis output is unspendable (never in the UTXO set): it is neither subsidy nor fees
+	if (coinbaseTx == null || blockHeight == 0) {
 		return 0;
 	}
 
@@ -1123,6 +1186,16 @@ function asHashOrHeight(value) {
 	return +value || asHash(value);
 }
 
+// a whole number from the query string, kept within [min, max]; fallback when missing or not a number
+function queryInt(value, fallback, min, max) {
+	let n = parseInt(value);
+	if (isNaN(n)) {
+		return fallback;
+	}
+
+	return Math.min(max, Math.max(min, n));
+}
+
 function asAddress(value) {
 	return value.replace(/[^a-z0-9]/gi, "");
 }
@@ -1474,7 +1547,8 @@ function difficultyAdjustmentEstimates(eraStartBlockHeader, currentBlockHeader) 
 function nextHalvingEstimates(eraStartBlockHeader, currentBlockHeader, difficultyAdjustmentDataArg=null) {
 	let blockCount = currentBlockHeader.height;
 	let halvingBlockInterval = coinConfig.halvingBlockIntervalsByNetwork[global.activeBlockchain];
-	let halvingCount = parseInt(blockCount / halvingBlockInterval);
+	// Math.floor, not parseInt: parseInt reads 1/52116288 = "1.9e-8" as 1
+	let halvingCount = Math.floor(blockCount / halvingBlockInterval);
 	let nextHalvingIndex = halvingCount + 1;
 	let targetBlockTimeSeconds = coinConfig.targetBlockTimeSeconds;
 	let nextHalvingBlock = (halvingBlockInterval * nextHalvingIndex);
@@ -1497,7 +1571,9 @@ function nextHalvingEstimates(eraStartBlockHeader, currentBlockHeader, difficult
 	}
 
 	let blockCountAffectedByCurrentDifficultyDelta = Math.min(difficultyAdjustmentData.blocksLeft, blocksUntilNextHalving);
-	let currDifficultyEraTimeDifferential = (coinConfig.targetBlockTimeSeconds - difficultyAdjustmentData.timePerBlock) * blockCountAffectedByCurrentDifficultyDelta;
+	// the current period's measured pace only counts once it can be estimated (30+ blocks), else plan with the target time
+	let measuredTimePerBlock = (difficultyAdjustmentData.estimateAvailable ? difficultyAdjustmentData.timePerBlock : coinConfig.targetBlockTimeSeconds);
+	let currDifficultyEraTimeDifferential = (coinConfig.targetBlockTimeSeconds - measuredTimePerBlock) * blockCountAffectedByCurrentDifficultyDelta;
 
 
 	let secondsUntilNextHalving = blocksUntilNextHalving * targetBlockTimeSeconds - currDifficultyEraTimeDifferential;
@@ -1710,6 +1786,7 @@ module.exports = {
 	asHash: asHash,
 	asHashOrHeight: asHashOrHeight,
 	asAddress: asAddress,
+	queryInt: queryInt,
 	arrayFromHexString: arrayFromHexString,
 	getCrawlerFromUserAgentString: getCrawlerFromUserAgentString,
 	timePromise: timePromise,

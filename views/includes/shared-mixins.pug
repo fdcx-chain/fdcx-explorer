@@ -515,13 +515,14 @@ mixin cardHighlightBadge(text)
 
 mixin hexDataDisplay(hex, order="hex,utf8")
 	- var items = order.split(",");
-	if (items[0] == "text" && items.length > 1 && !utils.formatHex(hex, "text"))
+	if ((items[0] == "text" || items[0] == "script") && items.length > 1 && !utils.formatHex(hex, items[0]))
 		- items.shift();
 	- var uniqueId = utils.getRandomString(12, "aA");
 
 	.d-flex.flex-row
 		.d-inline-block.small.border.rounded-1.p-1.px-2.card-highlight.word-wrap
-			+bodyBgBadge(items[0])
+			- var firstLabel = (items[0] == "script") ? "text" : items[0];
+			+bodyBgBadge(firstLabel)
 			span.text-tiny.d-inline.d-sm-none #{utils.formatHex(hex, items[0])}
 			span.small.d-none.d-sm-inline #{utils.formatHex(hex, items[0])}
 			
@@ -535,8 +536,9 @@ mixin hexDataDisplay(hex, order="hex,utf8")
 						if (itemIndex > 1)
 							br
 						
-						+bodyBgBadge(item)
-						
+						- var itemLabel = (item == "script") ? "text" : item;
+						+bodyBgBadge(itemLabel)
+
 						span.text-tiny.d-inline.d-sm-none #{utils.formatHex(hex, item)}
 						span.small.d-none.d-sm-inline #{utils.formatHex(hex, item)}
 						
@@ -898,10 +900,11 @@ mixin blockRangeFilters
 				div.mb-2
 					span.border-dotted.text-uppercase.fw-light.text-card-highlight(title="Analyze blocks over the last N days (approximated using average block time).", data-bs-toggle="tooltip") Time Range
 				div.btn-group
-					a.btn.btn-primary.block-count-btn(href="javascript:void(0)", data-blockCount="144") 1 day
-					a.btn.btn-outline-primary.block-count-btn(href="javascript:void(0)", data-blockCount="432") 3 day
-					a.btn.btn-outline-primary.block-count-btn(href="javascript:void(0)", data-blockCount="1008") 7 day
-					a.btn.btn-outline-primary.block-count-btn(href="javascript:void(0)", data-blockCount="4320") 30 day
+					- var blocksPerDay = 24 * 60 * 60 / coinConfig.targetBlockTimeSeconds;
+					a.btn.btn-primary.block-count-btn(href="javascript:void(0)", data-blockCount=String(blocksPerDay)) 1 day
+					a.btn.btn-outline-primary.block-count-btn(href="javascript:void(0)", data-blockCount=String(3 * blocksPerDay)) 3 day
+					a.btn.btn-outline-primary.block-count-btn(href="javascript:void(0)", data-blockCount=String(7 * blocksPerDay)) 7 day
+					a.btn.btn-outline-primary.block-count-btn(href="javascript:void(0)", data-blockCount=String(30 * blocksPerDay)) 30 day
 
 		.float-start.me-4
 			div(id="block-selections-buttons")

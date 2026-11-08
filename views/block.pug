@@ -206,7 +206,7 @@ block content
 									sup #{difficultyData[1].exponent}
 
 							else
-								span #{new Decimal(result.getblock.difficulty).toDP(3)}
+								span #{(result.getblock.difficulty < 1) ? new Decimal(result.getblock.difficulty).toSignificantDigits(3).toString() : new Decimal(result.getblock.difficulty).toDP(3)}
 
 						if (result.blockstats && result.blockstats.utxo_increase)
 							+summaryItem("UTXO Δ")

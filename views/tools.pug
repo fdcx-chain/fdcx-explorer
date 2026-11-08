@@ -13,7 +13,7 @@ mixin toolSections(sectionsData)
 
 						+contentSection(section.name)
 
-							each itemIndex, itemIndexIndex in section.items
+							each itemIndex, itemIndexIndex in section.items.filter(i => !(hiddenToolUrls || []).includes(config.siteTools[i].url))
 								- var item = config.siteTools[itemIndex];
 
 								if (itemIndexIndex > 0)

@@ -27,7 +27,11 @@ const addressApi = require("./../app/api/addressApi.js");
 const statTracker = require("./../app/statTracker.js");
 const appStats = require("./../app/appStats.js");
 
+const adminOnly = require("./../app/adminAuth.js");
 
+
+// the admin pages show server internals (memory, RPC + error stats, request log, OS stats)
+router.use(adminOnly);
 
 
 router.get("/dashboard", function(req, res, next) {
@@ -131,17 +135,6 @@ router.get("/app-stats", function(req, res, next) {
 	res.render("admin/app-stats");
 
 	next();
-});
-
-
-router.get('/resetUserSettings', (req, res) => {
-	req.session.userSettings = Object.create(null);
- 
-	let userSettings = Object.create(null);
-	
-	res.cookie("user-settings", JSON.stringify(userSettings));
-
-	res.redirect(req.headers.referer);
 });
 
 

@@ -173,7 +173,7 @@ if (exchangeRates)
 					sup #{difficultyData[1].exponent}
 
 			else
-				span #{new Decimal(getblockchaininfo.difficulty).toDP(3)}
+				span #{(getblockchaininfo.difficulty < 1) ? new Decimal(getblockchaininfo.difficulty).toSignificantDigits(3).toString() : new Decimal(getblockchaininfo.difficulty).toDP(3)}
 
 			if (global.athDifficulty)
 				span.text-tiny.text-muted.ms-2
@@ -259,13 +259,13 @@ if (exchangeRates)
 			- smartFeeEstimateBlocks.push(1);
 			- smartFeeEstimateStrings.push(smartFeeEstimates[1]);
 			- smartFeeEstimateTimes.push('asap');
-		if (smartFeeEstimates[6])
-			- smartFeeEstimateBlocks.push(6);
-			- smartFeeEstimateStrings.push(smartFeeEstimates[6]);
+		if (smartFeeEstimates[feeConfTargets[1]])
+			- smartFeeEstimateBlocks.push(feeConfTargets[1]);
+			- smartFeeEstimateStrings.push(smartFeeEstimates[feeConfTargets[1]]);
 			- smartFeeEstimateTimes.push('hr');
-		if (smartFeeEstimates[144])
-			- smartFeeEstimateBlocks.push(144);
-			- smartFeeEstimateStrings.push(smartFeeEstimates[144]);
+		if (smartFeeEstimates[feeConfTargets[2]])
+			- smartFeeEstimateBlocks.push(feeConfTargets[2]);
+			- smartFeeEstimateStrings.push(smartFeeEstimates[feeConfTargets[2]]);
 			- smartFeeEstimateTimes.push('day');
 
 	+summaryRow((mempoolInfo == undefined ? 0 : 1) + (smartFeeEstimateStrings.length > 0 ? 1 : 0) + ((mempoolInfo && global.activeBlockchain != "signet") ? 1 : 0))

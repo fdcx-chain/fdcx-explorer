@@ -202,7 +202,12 @@ async function searchXpubTxids(extendedPubkey, gapLimit=20, addressLimit=-1) {
 								}
 							}
 						} else {
+							// no address data (e.g. no address API): count it as unused and move on, like an
+							// address without transactions
 							result.emptyAddresses[receiveOrChange == 0 ? "receive" : "change"].push(address);
+
+							gapCounts[receiveOrChange]++;
+							moreTx = false;
 						}
 
 						txOffset += txLimit;

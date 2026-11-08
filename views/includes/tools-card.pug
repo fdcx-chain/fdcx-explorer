@@ -128,7 +128,7 @@ mixin toolSections(sectionsData)
 								+summaryTitle(section.name)
 								hr
 
-							each itemIndex in section.items
+							each itemIndex in section.items.filter(i => !(hiddenToolUrls || []).includes(config.siteTools[i].url))
 								- var item = config.siteTools[itemIndex];
 								
 								.clearfix

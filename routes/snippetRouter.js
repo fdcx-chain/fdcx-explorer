@@ -79,19 +79,16 @@ router.get("/index-halving-countdown", asyncHandler(async (req, res, next) => {
 		res.locals.getblockchaininfo = getblockchaininfo;
 		res.locals.difficultyPeriod = parseInt(Math.floor(getblockchaininfo.blocks / coinConfig.difficultyAdjustmentBlockCount));
 
-		let blockHeights = [];
-		if (getblockchaininfo.blocks) {
-			for (let i = 0; i < 1; i++) {
-				blockHeights.push(getblockchaininfo.blocks - i);
-			}
-		} else if (global.activeBlockchain == "regtest") {
-			// hack: default regtest node returns getblockchaininfo.blocks=0, despite
-			// having a genesis block; hack this to display the genesis block
-			blockHeights.push(0);
-		}
+		// the tip block (height 0 = the genesis block on a fresh chain)
+		let blockHeights = [getblockchaininfo.blocks];
 
 		promises.push(utils.timePromise("snippet.index-halving-countdown.getBlockHeaderByHeight", async () => {
 			let h = coinConfig.difficultyAdjustmentBlockCount * res.locals.difficultyPeriod;
+			// period 0 is measured from block 1: the genesis timestamp can be far older than the chain
+			// (FDCX testnet keeps Bitcoin's 2011 genesis time), which would skew the pace for the whole period
+			if (h == 0 && getblockchaininfo.blocks >= 1) {
+				h = 1;
+			}
 			res.locals.difficultyPeriodFirstBlockHeader = await coreApi.getBlockHeaderByHeight(h);
 		}));
 

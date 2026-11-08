@@ -25,16 +25,15 @@ html(lang="en")
 		if (!network.endsWith("net") && network != "regtest")
 			- network = (network + "net"); // handles "main" -> "mainnet" and "test" -> "testnet"
 
-		link(rel="apple-touch-icon", sizes="180x180", href=assetUrl(`./img/network-${network}/apple-touch-icon.png`))
+		link(rel="icon", type="image/svg+xml", href=assetUrl(`./img/network-${network}/icon.svg`))
+		link(rel="apple-touch-icon", sizes="256x256", href=assetUrl(`./img/network-${network}/apple-touch-icon.png`))
 		link(rel="icon", type="image/png", sizes="32x32", href=assetUrl(`./img/network-${network}/favicon-32x32.png`))
 		link(rel="icon", type="image/png", sizes="16x16", href=assetUrl(`./img/network-${network}/favicon-16x16.png`))
 		link(rel="manifest", href=`./img/network-${network}/site.webmanifest`)
-		link(rel="mask-icon", href=`./img/network-${network}/safari-pinned-tab.svg`, color="#f7931a")
+		link(rel="mask-icon", href=`./img/network-${network}/safari-pinned-tab.svg`, color="#0f8b8d")
 		link(rel="shortcut icon", href=assetUrl(`./img/network-${network}/favicon.ico`))
 		meta(name="apple-mobile-web-app-title", content="FearDC Explorer")
 		meta(name="application-name", content="FearDC Explorer")
-		meta(name="msapplication-TileColor", content="#022e70")
-		meta(name="msapplication-config", content=`./img/network-${network}/browserconfig.xml`)
 		meta(name="theme-color" content="#022e70")
 
 		include includes/debug-overrides.pug
@@ -111,7 +110,7 @@ html(lang="en")
 
 											span.dropdown-header #{section.name}
 
-											each itemIndex in section.items
+											each itemIndex in section.items.filter(i => !(hiddenToolUrls || []).includes(config.siteTools[i].url))
 												- var item = config.siteTools[itemIndex];
 
 												a.dropdown-item(href=item.url)
@@ -188,7 +187,8 @@ html(lang="en")
 									hr.dropdown-divider.mt-2.mb-2
 
 									a.dropdown-item(href=`./user-settings`) More settings...
-									a.dropdown-item(href=`./admin/dashboard`) Admin Dashboard
+									if (adminMenuLink)
+										a.dropdown-item(href=`./admin/dashboard`) Admin Dashboard
 
 
 							

@@ -99,7 +99,7 @@ block endOfBody
 		$(document).ready(function() {
 			prepareUI();
 
-			loadMiningData(currentBlockHeight - 144, currentBlockHeight);
+			loadMiningData(Math.max(0, currentBlockHeight - !{24 * 60 * 60 / coinConfig.targetBlockTimeSeconds}), currentBlockHeight);
 		});
 
 		function updateStatus() {
@@ -306,7 +306,7 @@ block endOfBody
 				$("#summary-table").hide();
 				$("#progress-wrapper").show();
 
-				loadMiningData(currentBlockHeight - blockCount, currentBlockHeight);
+				loadMiningData(Math.max(0, currentBlockHeight - blockCount), currentBlockHeight);
 			});
 
 			$("#block-selections-buttons .dropdown-item").on("click", function() {

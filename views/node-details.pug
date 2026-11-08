@@ -68,12 +68,16 @@ block content
 								br
 								small.text-muted (headers: #{getblockchaininfo.headers.toLocaleString()})
 
-						+summaryItem("Difficulty", "Mining difficulty (adjusted every 2016 blocks to maintain the time it takes to process one block at around 10 minutes)")
+						+summaryItem("Difficulty", `Mining difficulty (adjusted every ${coinConfig.difficultyAdjustmentBlockCount.toLocaleString()} blocks to keep the time per block at around ${coinConfig.targetBlockTimeMinutes} minute${coinConfig.targetBlockTimeMinutes == 1 ? "" : "s"})`)
 							- var difficultyData = utils.formatLargeNumber(getblockchaininfo.difficulty, 3);
-							span.border-dotted(title=parseFloat(getblockchaininfo.difficulty).toLocaleString(), data-bs-toggle="tooltip")
-								span #{difficultyData[0]}
-								span  x 10
-								sup #{difficultyData[1].exponent}
+							if (getblockchaininfo.difficulty > 1000)
+								span.border-dotted(title=parseFloat(getblockchaininfo.difficulty).toLocaleString(), data-bs-toggle="tooltip")
+									span #{difficultyData[0]}
+									span  x 10
+									sup #{difficultyData[1].exponent}
+
+							else
+								span #{(getblockchaininfo.difficulty < 1) ? new Decimal(getblockchaininfo.difficulty).toSignificantDigits(3).toString() : new Decimal(getblockchaininfo.difficulty).toDP(3)}
 
 						if (getblockchaininfo.size_on_disk)
 							+summaryItem("Data Size", "Estimated size of the block and undo files on disk")
@@ -262,7 +266,8 @@ block content
 							| #{global.rpcClient.options.host}
 							span.text-muted :#{global.rpcClient.options.port}
 
-						+summaryItem("Peers", "Number of peers connected to this node.", null, null, "icon:bi-diagram-3", "./peers", "Details about the peers connected to this node")
+						- var peersLink = (hiddenToolUrls || []).includes("./peers") ? null : "./peers";
+						+summaryItem("Peers", "Number of peers connected to this node.", null, null, "icon:bi-diagram-3", peersLink, (peersLink ? "Details about the peers connected to this node" : null))
 							| #{getnetworkinfo.connections.toLocaleString()}
 
 							if (getnetworkinfo.connections_in)

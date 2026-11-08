@@ -26,6 +26,7 @@ const config = require("./../app/config.js");
 const coreApi = require("./../app/api/coreApi.js");
 const addressApi = require("./../app/api/addressApi.js");
 const rpcApi = require("./../app/api/rpcApi.js");
+const adminOnly = require("./../app/adminAuth.js");
 
 const forceCsrf = csrfApi({ ignoreMethods: [] });
 
@@ -65,7 +66,9 @@ router.get("/", asyncHandler(async (req, res, next) => {
 		res.locals.offset = 0;
 		res.locals.sort = "desc";
 
-		let feeConfTargets = [1, 6, 144, 1008];
+		// targets in blocks: next block, ~1 hour, ~1 day (estimatesmartfee takes at most 1008)
+		let blocksPerHour = Math.round(60 * 60 / coinConfig.targetBlockTimeSeconds);
+		let feeConfTargets = [1, blocksPerHour, Math.min(24 * blocksPerHour, 1008)];
 		res.locals.feeConfTargets = feeConfTargets;
 
 
@@ -99,11 +102,11 @@ router.get("/", asyncHandler(async (req, res, next) => {
 		}, perfResults));
 
 		promises.push(utils.timePromise("homepage.getNetworkHashrate", async () => {
-			res.locals.hashrate7d = await coreApi.getNetworkHashrate(1008);
+			res.locals.hashrate7d = await coreApi.getNetworkHashrate(7 * 24 * blocksPerHour);
 		}, perfResults));
 
 		promises.push(utils.timePromise("homepage.getNetworkHashrate", async () => {
-			res.locals.hashrate30d = await coreApi.getNetworkHashrate(4320);
+			res.locals.hashrate30d = await coreApi.getNetworkHashrate(30 * 24 * blocksPerHour);
 		}, perfResults));
 
 
@@ -118,16 +121,11 @@ router.get("/", asyncHandler(async (req, res, next) => {
 		res.locals.difficultyPeriod = parseInt(Math.floor(getblockchaininfo.blocks / coinConfig.difficultyAdjustmentBlockCount));
 			
 
+		// newest first, +1 to page size here so we have the next block to calculate T.T.M.; never below
+		// the genesis block (a young chain has fewer blocks than the page size, height 0 shows genesis)
 		let blockHeights = [];
-		if (getblockchaininfo.blocks) {
-			// +1 to page size here so we have the next block to calculate T.T.M.
-			for (let i = 0; i < (config.site.homepage.recentBlocksCount + 1); i++) {
-				blockHeights.push(getblockchaininfo.blocks - i);
-			}
-		} else if (global.activeBlockchain == "regtest") {
-			// hack: default regtest node returns getblockchaininfo.blocks=0, despite
-			// having a genesis block; hack this to display the genesis block
-			blockHeights.push(0);
+		for (let i = 0; i < (config.site.homepage.recentBlocksCount + 1) && getblockchaininfo.blocks - i >= 0; i++) {
+			blockHeights.push(getblockchaininfo.blocks - i);
 		}
 
 		promises.push(utils.timePromise("homepage.getBlocksStatsByHeight", async () => {
@@ -146,6 +144,11 @@ router.get("/", asyncHandler(async (req, res, next) => {
 
 		promises.push(utils.timePromise("homepage.getBlockHeaderByHeight", async () => {
 			let h = coinConfig.difficultyAdjustmentBlockCount * res.locals.difficultyPeriod;
+			// period 0 is measured from block 1: the genesis timestamp can be far older than the chain
+			// (FDCX testnet keeps Bitcoin's 2011 genesis time), which would skew the pace for the whole period
+			if (h == 0 && getblockchaininfo.blocks >= 1) {
+				h = 1;
+			}
 			res.locals.difficultyPeriodFirstBlockHeader = await coreApi.getBlockHeaderByHeight(h);
 		}, perfResults));
 
@@ -315,7 +318,8 @@ router.get("/mempool-summary", asyncHandler(async (req, res, next) => {
 	}
 }));
 
-router.get("/peers", asyncHandler(async (req, res, next) => {
+// peer IP addresses belong to other people's nodes: operator only (admin login), never public
+router.get("/peers", adminOnly, asyncHandler(async (req, res, next) => {
 	try {
 		const { perfId, perfResults } = utils.perfLogNewItem({action:"peers"});
 		res.locals.perfId = perfId;
@@ -370,7 +374,15 @@ router.get("/peers", asyncHandler(async (req, res, next) => {
 	}
 }));
 
+// connecting to another node and disconnecting change the node for every visitor: only for a private
+// explorer (BTCEXP_BASIC_AUTH_PASSWORD), like the RPC tools
 router.post("/connect", function(req, res, next) {
+	if (!req.authenticated) {
+		res.status(404).send("Not found.");
+
+		return;
+	}
+
 	let host = req.body.host;
 	let port = req.body.port;
 	let username = req.body.username;
@@ -403,6 +415,12 @@ router.post("/connect", function(req, res, next) {
 });
 
 router.get("/disconnect", function(req, res, next) {
+	if (!req.authenticated) {
+		res.status(404).send("Not found.");
+
+		return;
+	}
+
 	res.cookie('rpc-host', "");
 	res.cookie('rpc-port', "");
 	res.cookie('rpc-username', "");
@@ -419,6 +437,14 @@ router.get("/disconnect", function(req, res, next) {
 	req.session.userMessageType = "success";
 
 	res.redirect("/");
+});
+
+router.get("/resetUserSettings", function(req, res, next) {
+	req.session.userSettings = Object.create(null);
+
+	res.cookie("user-settings", JSON.stringify(Object.create(null)));
+
+	res.redirect(req.headers.referer || config.baseUrl);
 });
 
 router.get("/changeSetting", function(req, res, next) {
@@ -627,10 +653,8 @@ router.get("/xyzpub/:extendedPubkey", asyncHandler(async (req, res, next) => {
 		res.locals.extendedPubkey = extendedPubkey;
 
 		
-		let limit = 20;
-		if (req.query.limit) {
-			limit = parseInt(req.query.limit);
-		}
+		// each address costs a key derivation: bounded per page
+		let limit = utils.queryInt(req.query.limit, 20, 1, 100);
 		res.locals.limit = limit;
 
 		let offset = 0;
@@ -1034,8 +1058,8 @@ router.get("/block-height/:blockHeight", asyncHandler(async (req, res, next) => 
 		if (req.query.limit) {
 			limit = parseInt(req.query.limit);
 
-			// for demo sites, limit page sizes
-			if (config.demoSite && limit > config.site.blockTxPageSize) {
+			// limit page sizes on a public explorer (every transaction on the page costs node RPC calls)
+			if (!req.authenticated && limit > config.site.blockTxPageSize) {
 				limit = config.site.blockTxPageSize;
 
 				res.locals.userMessage = "Transaction page size limited to " + config.site.blockTxPageSize + ". If this is your site, you can change or disable this limit in the site config.";
@@ -1143,8 +1167,8 @@ router.get("/block/:blockHash", asyncHandler(async (req, res, next) => {
 		if (req.query.limit) {
 			limit = parseInt(req.query.limit);
 
-			// for demo sites, limit page sizes
-			if (config.demoSite && limit > config.site.blockTxPageSize) {
+			// limit page sizes on a public explorer (every transaction on the page costs node RPC calls)
+			if (!req.authenticated && limit > config.site.blockTxPageSize) {
 				limit = config.site.blockTxPageSize;
 
 				res.locals.userMessage = "Transaction page size limited to " + config.site.blockTxPageSize + ". If this is your site, you can change or disable this limit in the site config.";
@@ -1504,8 +1528,8 @@ router.get("/address/:address", asyncHandler(async (req, res, next) => {
 		if (req.query.limit) {
 			limit = parseInt(req.query.limit);
 
-			// for demo sites, limit page sizes
-			if (config.demoSite && limit > config.site.addressTxPageSize) {
+			// limit page sizes on a public explorer (every transaction on the page costs node RPC calls)
+			if (!req.authenticated && limit > config.site.addressTxPageSize) {
 				limit = config.site.addressTxPageSize;
 
 				res.locals.userMessage = "Transaction page size limited to " + config.site.addressTxPageSize + ". If this is your site, you can change or disable this limit in the site config.";
@@ -1756,19 +1780,16 @@ router.get("/next-halving", asyncHandler(async (req, res, next) => {
 		res.locals.getblockchaininfo = getblockchaininfo;
 		res.locals.difficultyPeriod = parseInt(Math.floor(getblockchaininfo.blocks / coinConfig.difficultyAdjustmentBlockCount));
 
-		let blockHeights = [];
-		if (getblockchaininfo.blocks) {
-			for (let i = 0; i < 1; i++) {
-				blockHeights.push(getblockchaininfo.blocks - i);
-			}
-		} else if (global.activeBlockchain == "regtest") {
-			// hack: default regtest node returns getblockchaininfo.blocks=0, despite
-			// having a genesis block; hack this to display the genesis block
-			blockHeights.push(0);
-		}
+		// the tip block (height 0 = the genesis block on a fresh chain)
+		let blockHeights = [getblockchaininfo.blocks];
 
 		promises.push(utils.timePromise("homepage.getBlockHeaderByHeight", async () => {
 			let h = coinConfig.difficultyAdjustmentBlockCount * res.locals.difficultyPeriod;
+			// period 0 is measured from block 1: the genesis timestamp can be far older than the chain
+			// (FDCX testnet keeps Bitcoin's 2011 genesis time), which would skew the pace for the whole period
+			if (h == 0 && getblockchaininfo.blocks >= 1) {
+				h = 1;
+			}
 			res.locals.difficultyPeriodFirstBlockHeader = await coreApi.getBlockHeaderByHeight(h);
 		}, perfResults));
 
@@ -2178,6 +2199,10 @@ router.get("/tx-stats", asyncHandler(async (req, res, next) => {
 	let heightInterval = 6;
 	let height = heightInterval * Math.floor(tipHeight / heightInterval);
 
+	// day/week/month/year ranges in blocks, clamped at genesis (a negative start would mean "back from the tip")
+	let blocksPerDay = 24 * 60 * 60 / coinConfig.targetBlockTimeSeconds;
+	let rangeStart = (days) => Math.max(0, height - blocksPerDay * days);
+
 	promises.push(utils.timePromise("tx-stats.getTxStats-all", async () => {
 		const statsAll = await coreApi.getTxStats(250, 0, height);
 
@@ -2185,25 +2210,25 @@ router.get("/tx-stats", asyncHandler(async (req, res, next) => {
 	}, perfResults));
 
 	promises.push(utils.timePromise("tx-stats.getTxStats-day", async () => {
-		const statsDay = await coreApi.getTxStats(144, height - 144, height);
+		const statsDay = await coreApi.getTxStats(144, rangeStart(1), height);
 		
 		res.locals.txStatsDay = statsDay;
 	}, perfResults));
 
 	promises.push(utils.timePromise("tx-stats.getTxStats-week", async () => {
-		const statsWeek = await coreApi.getTxStats(200, height - 144 * 7, height);
+		const statsWeek = await coreApi.getTxStats(200, rangeStart(7), height);
 
 		res.locals.txStatsWeek = statsWeek;
 	}, perfResults));
 
 	promises.push(utils.timePromise("tx-stats.getTxStats-month", async () => {
-		const statsMonth = await coreApi.getTxStats(250, height - 144 * 30, height);
+		const statsMonth = await coreApi.getTxStats(250, rangeStart(30), height);
 
 		res.locals.txStatsMonth = statsMonth;
 	}, perfResults));
 
 	promises.push(utils.timePromise("tx-stats.getTxStats-year", async () => {
-		const statsYear = await coreApi.getTxStats(250, height - 144 * 365, height);
+		const statsYear = await coreApi.getTxStats(250, rangeStart(365), height);
 
 		res.locals.txStatsYear = statsYear;
 	}, perfResults));
