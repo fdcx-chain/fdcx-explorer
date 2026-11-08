@@ -1,0 +1,21 @@
+extends layout
+
+block headContent
+	title About
+
+block content
+	h1.h3 About
+	hr
+
+	p This is the block explorer for #{coinConfig.name} (#{coinConfig.ticker}). It reads everything over RPC from its own node, so what you see here is exactly what the node sees.
+
+	p Besides blocks, transactions and addresses, you can also explore the node itself: its peers, mempool, mining data and RPC interface.
+
+	p
+		| Source code: 
+		a(href="https://github.com/RoLex/fdcx-chain") github.com/RoLex/fdcx-chain
+
+	p
+		| Based on 
+		a(href="https://github.com/janoside/btc-rpc-explorer") btc-rpc-explorer
+		|  by Dan Janosik, MIT license.
