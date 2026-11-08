@@ -342,10 +342,10 @@ if (exchangeRates)
 				| - #{new Decimal(nextBlockMaxFeeRate).toDP(0)}
 				a(href=`./tx/${nextBlockMaxFeeTxid}`)
 					i.bi-circle
-				small.ms-2.text-muted sat/vB
+				small.ms-2.text-muted fearcent/vB
 
 		if (smartFeeEstimateStrings.length > 0)
-			+summaryItem(`Smart Fees`, `The recommended fee rate to target confirmation in ${smartFeeEstimateBlocks.join(", ")} blocks`, "sat/vB")
+			+summaryItem(`Smart Fees`, `The recommended fee rate to target confirmation in ${smartFeeEstimateBlocks.join(", ")} blocks`, "fearcent/vB")
 				each x, xIndex in smartFeeEstimateStrings
 					if (xIndex > 0)
 						span.mx-2.text-muted /

@@ -169,6 +169,14 @@ function redirectToConnectPageIfNeeded(req, res) {
 }
 
 function formatHex(hex, outputFormat="utf8") {
+	if (outputFormat == "text") {
+		// only the readable runs of 4+ characters (like `strings`), for mostly-binary data such as
+		// coinbase scripts: "02ac00…08666463…" -> "fdcxpool /mined by FearDC/"; empty if none
+		let runs = Buffer.from(hex, "hex").toString("utf8").match(/[\x20-\x7e -￼]{4,}/g);
+
+		return runs ? runs.map(run => run.trim()).filter(Boolean).join(" ") : "";
+	}
+
 	return Buffer.from(hex, "hex").toString(outputFormat);
 }
 

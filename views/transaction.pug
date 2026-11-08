@@ -149,7 +149,7 @@ block content
 								+valueDisplay(currencyValue)
 
 						else
-							+summaryItem("Fee Rate", null, "sat/vB")
+							+summaryItem("Fee Rate", null, "fearcent/vB")
 								if (!mempoolDetails && !global.txindexAvailable)
 									span.border-dotted(title="Determining the fee of confirmed transactions requires txindex to be enabled", data-bs-toggle="tooltip")
 										i.bi-backspace.text-danger.me-2
@@ -321,7 +321,7 @@ block content
 												+successBadge("coinbase")
 
 												.mt-2
-													+hexDataDisplay(vin.coinbase)
+													+hexDataDisplay(vin.coinbase, "text,hex")
 
 										if (vin.scriptSig && vin.scriptSig.asm)
 											.mb-2
@@ -377,7 +377,7 @@ block content
 
 												- var asm = vout.scriptPubKey.asm;
 												- asm = asm.substring("OP_RETURN ".length);
-												+hexDataDisplay(asm)
+												+hexDataDisplay(asm, (vout.scriptPubKey.hex.startsWith("6a24aa21a9ed") ? "hex" : "text,utf8,hex"))
 
 											else
 												each chunk, chunkIndex in chunks

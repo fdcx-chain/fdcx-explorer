@@ -1,6 +1,6 @@
 
 
-mixin inputValueDisplay(tx, txVin, vout)
+mixin inputValueDisplay(tx, txVin, vout, blockHeight)
 	if (txVin.coinbase)
 		span.border-dotted.me-1(title="This is the <b>block subsidy</b> - newly created coins awarded (automatically, by the network protocol) to the miner that found this block.", data-bs-toggle="tooltip", data-bs-html="true")
 			i.bi-asterisk.text-success
@@ -88,7 +88,7 @@ mixin txIoDetails(tx, txInputs, totalIOValues, blockHeight, options={})
 										span(title=`This input spends a coinbase output (mining reward), meaning that this represents the first time these coins have been spent.`, data-bs-toggle="tooltip") 1<sup>st</sup> spend
 
 							span.ms-1.float-end
-								+inputValueDisplay(tx, txVin, vout)
+								+inputValueDisplay(tx, txVin, vout, blockHeight)
 
 
 							if (txVin.coinbase)
@@ -96,7 +96,7 @@ mixin txIoDetails(tx, txInputs, totalIOValues, blockHeight, options={})
 									span(title="Coinbase transactions are special transactions created by the miner of a block. They distribute the block reward (subsidy) as the miner chooses, along with all of the fees paid by transactions included in the block.", data-bs-toggle="tooltip") coinbase
 								
 								.mt-2
-									+hexDataDisplay(txVin.coinbase)
+									+hexDataDisplay(txVin.coinbase, "text,hex")
 
 
 							else
@@ -257,15 +257,15 @@ mixin txIoDetails(tx, txInputs, totalIOValues, blockHeight, options={})
 											i.bi-box-arrow-up-right.ms-1
 
 								.my-2
-									+hexDataDisplay(vout.scriptPubKey.asm.substring("OP_RETURN ".length))
+									+hexDataDisplay(vout.scriptPubKey.asm.substring("OP_RETURN ".length), "hex")
 
 							else if (vout.scriptPubKey.asm && vout.scriptPubKey.asm.startsWith('OP_RETURN '))
 								span
 									+primaryBadge("OP_RETURN")
 
 								.my-2
-									+hexDataDisplay(vout.scriptPubKey.asm.substring("OP_RETURN ".length))
-							
+									+hexDataDisplay(vout.scriptPubKey.asm.substring("OP_RETURN ".length), "text,utf8,hex")
+
 							else if (vout.scriptPubKey.type)
 								span.d-none.d-sm-inline
 									+darkBadge

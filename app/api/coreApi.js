@@ -1831,14 +1831,17 @@ function buildMempoolSummary(statusId, ageBuckets, sizeBuckets, statusFunc) {
 				}
 			}
 
-			summary.satoshiPerByteBucketLabels = summary.satoshiPerByteBucketLabels.slice(0, topIndex);
+			// topIndex stays -1 when the mempool is empty (no weight in any bucket): keep the buckets as they are
+			if (topIndex >= 0) {
+				summary.satoshiPerByteBucketLabels = summary.satoshiPerByteBucketLabels.slice(0, topIndex);
 
-			if (topIndex < feeBucketMaxCount) {
-				summary.satoshiPerByteBucketLabels.push(topIndex + "+");
+				if (topIndex < feeBucketMaxCount) {
+					summary.satoshiPerByteBucketLabels.push(topIndex + "+");
+				}
 			}
 
-			
-			if (topIndex < satoshiPerByteBuckets.length) {
+
+			if (topIndex >= 0 && topIndex < satoshiPerByteBuckets.length) {
 				satoshiPerByteBuckets[topIndex].buckets = 0;
 
 				// merge the top buckets into one
@@ -1854,8 +1857,8 @@ function buildMempoolSummary(statusId, ageBuckets, sizeBuckets, statusFunc) {
 				satoshiPerByteBucketMaxima = satoshiPerByteBucketMaxima.slice(0, topIndex + 1);
 			}
 
-			summary["averageFee"] = summary["totalFees"] / summary["count"];
-			summary["averageFeePerByte"] = summary["totalFees"] / summary["totalBytes"];
+			summary["averageFee"] = (summary["count"] > 0 ? summary["totalFees"] / summary["count"] : 0);
+			summary["averageFeePerByte"] = (summary["totalBytes"] > 0 ? summary["totalFees"] / summary["totalBytes"] : 0);
 
 			summary["satoshiPerByteBucketMaxima"] = satoshiPerByteBucketMaxima;
 			summary.satoshiPerByteBuckets = satoshiPerByteBuckets;

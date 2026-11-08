@@ -237,7 +237,7 @@ mixin txList(visibleTxs, txCount, limit, offset, inputsByTxid, options={})
 									if (txFee > 0)
 										span.ms-2 (
 											| #{parseInt(txFee.dividedBy(tx.vsize).times(coinConfig.baseCurrencyUnit.multiplier)).toLocaleString()}
-											span.text-tiny.ms-1 sat/vB
+											span.text-tiny.ms-1 fearcent/vB
 											span )
 								
 
@@ -513,8 +513,10 @@ mixin cardHighlightBadge(text)
 
 
 
-mixin hexDataDisplay(hex, order="utf8,ascii,hex")
+mixin hexDataDisplay(hex, order="hex,utf8")
 	- var items = order.split(",");
+	if (items[0] == "text" && items.length > 1 && !utils.formatHex(hex, "text"))
+		- items.shift();
 	- var uniqueId = utils.getRandomString(12, "aA");
 
 	.d-flex.flex-row

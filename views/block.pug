@@ -92,7 +92,7 @@ block content
 
 						if (result.blockstats)
 							+summaryItem("Total Output", "Total value of all transaction outputs")
-								if (result.blockstats.total_out)
+								if (result.blockstats.total_out != null)
 									- var currencyValue = new Decimal(result.blockstats.total_out).plus(new Decimal(result.blockstats.totalfee)).plus(new Decimal(result.blockstats.subsidy));
 									- currencyValue = currencyValue.dividedBy(coinConfig.baseCurrencyUnit.multiplier);
 									+valueDisplay(currencyValue)
@@ -113,7 +113,7 @@ block content
 									+valueDisplay(currencyValue)
 
 							if (result.blockstats.feerate_percentiles)
-								+summaryItem("Rate Percentiles", null, "sat/vB")
+								+summaryItem("Rate Percentiles", null, "fearcent/vB")
 									- var percentiles = [[10, 0], [50, 2], [90, 4]];
 
 									if (true)
@@ -127,7 +127,7 @@ block content
 													| #{result.blockstats.feerate_percentiles[item[1]]}
 
 
-							+summaryItem("Min / Max Rates", null, "sat/vB")
+							+summaryItem("Min / Max Rates", null, "fearcent/vB")
 								if (result.blockstats.minfeerate || result.blockstats.minfeerate == 0)
 									span #{result.blockstats.minfeerate.toLocaleString()}
 									
