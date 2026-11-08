@@ -899,10 +899,10 @@ function geoLocateIpAddresses(ipAddresses, provider) {
 							ipDetails.detailsByIp[ip] = response.data;
 
 							if (response.data.latitude && response.data.longitude) {
-								debugLog(`Successful IP-geo-lookup: ${ip} -> (${response.data.latitude}, ${response.data.longitude})`);
+								debugLog(`Successful IP-geo-lookup (address not logged) -> (${response.data.latitude}, ${response.data.longitude})`);
 
 							} else {
-								debugLog(`Unknown location for IP-geo-lookup: ${ip}`);
+								debugLog(`Unknown location for IP-geo-lookup (address not logged)`);
 							}									
 
 							ipCache.set(ip, response.data, 1000 * 60 * 60 * 24 * 365);
@@ -1065,11 +1065,19 @@ function logError(errorId, err, optionalUserData = {}, logStacktrace=true) {
 				global.errorStats[errorId].properties[key] = {};
 			}
 
-			if (!global.errorStats[errorId].properties[key][value]) {
-				global.errorStats[errorId].properties[key][value] = 0;
+			// values can come from visitors (e.g. 404 paths): bounded, so random requests cannot grow
+			// memory; past 100 different values per property they count as "(other)"
+			const counts = global.errorStats[errorId].properties[key];
+			let valueKey = String(value).substring(0, 200);
+			if (counts[valueKey] == null && Object.keys(counts).length >= 100) {
+				valueKey = "(other)";
 			}
 
-			global.errorStats[errorId].properties[key][value]++;
+			if (!counts[valueKey]) {
+				counts[valueKey] = 0;
+			}
+
+			counts[valueKey]++;
 		}
 	}
 
@@ -1184,6 +1192,73 @@ function asHash(value) {
 
 function asHashOrHeight(value) {
 	return +value || asHash(value);
+}
+
+// A user setting (from /changeSetting or the "user-settings" cookie) as stored, or null when it is
+// not acceptable. Settings end up in pages and scripts, so only short plain words/numbers pass.
+const userSettingNameRegex = /^[A-Za-z][A-Za-z0-9]{0,63}$/;
+const userSettingValueRegex = /^[A-Za-z0-9.-]{0,32}$/;
+
+function cleanUserSetting(name, value) {
+	if (typeof name !== "string" || typeof value !== "string") {
+		return null;
+	}
+
+	if (!userSettingNameRegex.test(name) || !userSettingValueRegex.test(value)) {
+		return null;
+	}
+
+	// hours from UTC; the settings form may also send "unset" for the user's own offset
+	if (name == "userTzOffset" || name == "browserTzOffset") {
+		if (name == "userTzOffset" && value == "unset") {
+			return value;
+		}
+
+		let hours = Number(value);
+		if (value === "" || !isFinite(hours) || hours < -24 || hours > 24) {
+			return null;
+		}
+
+		return String(hours);
+	}
+
+	return value;
+}
+
+// where to send the visitor back to: the page they came from, but only a page of this site
+function sameSiteBack(req) {
+	try {
+		const from = new URL(req.headers.referer);
+
+		if (from.host === req.headers.host) {
+			return from.pathname + from.search + from.hash;
+		}
+	} catch (err) {
+		// no or malformed Referer
+	}
+
+	return config.baseUrl;
+}
+
+// A block range from visitor input: whole heights, never below the genesis block, start <= end, and at
+// most 30 days of blocks (the mining summary's largest range; each block costs RPC calls). null when
+// the values are not numbers.
+function boundedBlockRange(startValue, endValue) {
+	let start = parseInt(startValue);
+	let end = parseInt(endValue);
+	if (!Number.isInteger(start) || !Number.isInteger(end)) {
+		return null;
+	}
+
+	start = Math.max(0, start);
+	end = Math.max(start, end);
+
+	const maxBlocks = 30 * 24 * 60 * 60 / coinConfig.targetBlockTimeSeconds;
+	if (end - start > maxBlocks) {
+		start = end - maxBlocks;
+	}
+
+	return {start: start, end: end};
 }
 
 // a whole number from the query string, kept within [min, max]; fallback when missing or not a number
@@ -1461,18 +1536,20 @@ function bip32Addresses(extPubkey, addressType, account, limit=10, offset=0) {
 	return addresses;
 }
 
+// a request for the log: no client addresses, cookies or credentials
+const requestHeadersNotLogged = ["x-forwarded-for", "x-real-ip", "forwarded", "cookie", "authorization"];
+
 function expressRequestToJson(req) {
+	let headers = Object.assign({}, req.headers);
+	requestHeadersNotLogged.forEach(name => delete headers[name]);
+
 	return {
 		method: req.method,
 		url: req.url,
-		headers: req.headers,
+		headers: headers,
 		query: req.query,
 		params: req.params,
 		body: req.body,
-		cookies: req.cookies,
-		signedCookies: req.signedCookies,
-		ip: req.ip,
-		ips: req.ips,
 		protocol: req.protocol,
 		secure: req.secure,
 		originalUrl: req.originalUrl,
@@ -1787,6 +1864,9 @@ module.exports = {
 	asHashOrHeight: asHashOrHeight,
 	asAddress: asAddress,
 	queryInt: queryInt,
+	boundedBlockRange: boundedBlockRange,
+	cleanUserSetting: cleanUserSetting,
+	sameSiteBack: sameSiteBack,
 	arrayFromHexString: arrayFromHexString,
 	getCrawlerFromUserAgentString: getCrawlerFromUserAgentString,
 	timePromise: timePromise,

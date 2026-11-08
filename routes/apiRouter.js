@@ -861,13 +861,16 @@ router.get("/mining/miner-summary", asyncHandler(async (req, res, next) => {
 		endHeight = parseInt(req.query.endHeight);
 	}
 
-	if (startHeight == -1 || endHeight == -1) {
-		res.json({success:false, error:"Unknown start or end height - use either 'since' (e.g. 'since=7d') or 'startHeight'+'endHeight' parameters to specify the blocks to analyze."});
+	// at most 30 days of blocks, never below the genesis block (each block costs RPC calls)
+	const range = (startHeight == -1 || endHeight == -1) ? null : utils.boundedBlockRange(startHeight, endHeight);
+
+	if (!range) {
+		res.json({success:false, error:"Unknown start or end height - use either 'since' (e.g. 'since=7d') or 'startHeight'+'endHeight' parameters to specify the blocks to analyze (at most 30 days)."});
 
 		return;
 	}
 
-	const summary = await coreApi.buildMiningSummary(null, startHeight, endHeight, null);
+	const summary = await coreApi.buildMiningSummary(null, range.start, range.end, null);
 
 	res.json(summary);
 }));

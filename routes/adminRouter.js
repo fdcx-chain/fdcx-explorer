@@ -141,7 +141,7 @@ router.get("/app-stats", function(req, res, next) {
 router.get('/heapdump', (req, res) => {
 	const ip = req.headers['x-forwarded-for'] || req.connection.remoteAddress;
 
-	debugLog(`Heap dump requested by IP ${ip}...`);
+	debugLog(`Heap dump requested...`);
 
 	if (ip == "127.0.0.1") {
 		const filename = `./heapDump-${Date.now()}.heapsnapshot`;

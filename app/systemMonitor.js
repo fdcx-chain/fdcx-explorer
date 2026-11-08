@@ -11,7 +11,7 @@ try {
 	debugLog("Failed loading event-loop-stats, skipping system monitor");
 }
 
-const systemMonitorInterval = setInterval(() => {
+const sampleSystemStats = () => {
 	pidusage(process.pid, (err, stat) => {
 		if (err) {
 			debugLog(err);
@@ -52,6 +52,11 @@ const systemMonitorInterval = setInterval(() => {
 			statTracker.trackValue("eventloop.num", loopStats.num);
 		}
 	});
-}, process.env.SYSTEM_MONITOR_INTERVAL || 60 * 60 * 1000);
+};
+
+// a first sample a minute after start (the admin OS Stats page is not empty for the first hour), then hourly
+setTimeout(sampleSystemStats, 60 * 1000).unref();
+
+const systemMonitorInterval = setInterval(sampleSystemStats, process.env.SYSTEM_MONITOR_INTERVAL || 60 * 60 * 1000);
 
 systemMonitorInterval.unref();

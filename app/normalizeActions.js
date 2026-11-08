@@ -28,9 +28,14 @@ module.exports = (baseUrl, action) => {
 		}
 	}
 
+	// Other paths: only the route part, never visitor values (txids, addresses, keys...), so the set of
+	// stat names stays as small as the set of routes ("api/tx/<txid>" -> "api/tx", "xyzpub/<key>" -> "xyzpub").
 	if (action.startsWith(baseUrl)) {
-		return action.substring(baseUrl.length);
+		action = action.substring(baseUrl.length);
 	}
 
-	return action;
+	const parts = action.split("/").filter(Boolean);
+	const routeDepth = (["api", "internal-api", "snippet", "admin"].includes(parts[0]) ? 2 : 1);
+
+	return parts.slice(0, routeDepth).join("/").substring(0, 64);
 };

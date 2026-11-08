@@ -51,10 +51,11 @@ configPaths.forEach(path => {
 
 if (!configFileLoaded) {
 	debugLog("No config files found. Using all defaults.");
+}
 
-	if (!process.env.NODE_ENV) {
-		process.env.NODE_ENV = "production";
-	}
+// production unless set otherwise ("development"/"local" show error stack traces to visitors)
+if (!process.env.NODE_ENV) {
+	process.env.NODE_ENV = "production";
 }
 
 // debug module is already loaded by the time we do dotenv.config
@@ -225,8 +226,11 @@ if (config.secureSite) {
 // https://gist.github.com/nikmartin/5902176
 debugLog(`Session config: ${JSON.stringify(utils.obfuscateProperties(sessionConfig, ["secret"]))}`);
 
+// Every visitor without a session cookie (every bot request) gets a new session, so the store is
+// bounded: at most 50,000 sessions (least recently used dropped first), expired ones (1 day) pruned hourly.
 sessionConfig.store = new MemoryStore({
-	checkPeriod: 86400000 // prune expired entries every 24h
+	checkPeriod: 60 * 60 * 1000,
+	max: 50000
 });
 
 
@@ -249,43 +253,44 @@ if (rateLimitWindowMinutes == -1) {
 } else {
 	debugLog(`Enabling rate limiting: ${rateLimitWindowMaxRequests} requests per ${rateLimitWindowMinutes}min`);
 
-	const rateLimiter = rateLimit({
-		windowMs: rateLimitWindowMinutes * 60 * 1000, // 15 minutes
-		limit: rateLimitWindowMaxRequests, // Limit each IP to 100 requests per `window` (here, per 15 minutes).
+	// Two limits per visitor: pages, and the data the pages load in the background (/api/,
+	// /internal-api/, /snippet/: one page view makes many of these, e.g. one snippet per timestamp,
+	// Block Stats one request per 15 blocks), which get 15x the room. Matched on the path start only,
+	// so nothing in a query string can move a request from one limit to the other. Static files are
+	// served before this and do not count.
+	const dataPathPrefixes = ["api/", "internal-api/", "snippet/"].map(p => config.baseUrl + p);
+	const isDataRequest = (req) => dataPathPrefixes.some(p => req.path.startsWith(p));
+
+	const limitHandler = function (req, res, next) {
+		debugErrorLog(`Rate-limiting request: req=${JSON.stringify(utils.expressRequestToJson(req))}`);
+
+		utils.trackAppEvent("rateLimitedRequest");
+
+		res.status(429).json({
+			message: "Too many requests, please try again later.",
+		});
+	};
+
+	const pageRateLimiter = rateLimit({
+		windowMs: rateLimitWindowMinutes * 60 * 1000,
+		limit: rateLimitWindowMaxRequests,
 		standardHeaders: 'draft-7', // draft-6: `RateLimit-*` headers; draft-7: combined `RateLimit` header
 		legacyHeaders: false, // Disable the `X-RateLimit-*` headers.
-		skip: function (req, res) {
-			// tor traffic all comes in via tor proxy showing 127.0.0.1
-			// for now, until we identify it as a serious problem, let it pass
-			if (req.hostname.includes(".onion")) {
-				utils.trackAppEvent("torRequest");
-
-				return true;
-			}
-
-			if (req.originalUrl.includes("/snippet/")) {
-				return true;
-			}
-
-			if (req.originalUrl.includes("/api/")) {
-				return true;
-			}
-
-			return false;
-		},
-		handler: function (req, res, next) {
-			debugErrorLog(`Rate-limiting request: req=${JSON.stringify(utils.expressRequestToJson(req))}`);
-
-			utils.trackAppEvent("rateLimitedRequest");
-
-			res.status(429).json({
-				message: "Too many requests, please try again later.",
-			});
-		}
+		skip: (req, res) => isDataRequest(req),
+		handler: limitHandler
 	});
 
-	// Apply the rate limiting middleware to all requests.
-	expressApp.use(rateLimiter);
+	const dataRateLimiter = rateLimit({
+		windowMs: rateLimitWindowMinutes * 60 * 1000,
+		limit: rateLimitWindowMaxRequests * 15,
+		standardHeaders: 'draft-7',
+		legacyHeaders: false,
+		skip: (req, res) => !isDataRequest(req),
+		handler: limitHandler
+	});
+
+	expressApp.use(pageRateLimiter);
+	expressApp.use(dataRateLimiter);
 }
 
 
@@ -1067,9 +1072,17 @@ expressApp.use(function(req, res, next) {
 	if (!req.session.userSettings) {
 		req.session.userSettings = Object.create(null);
 
-		const cookieSettings = JSON.parse(req.cookies["user-settings"] || "{}");
-		for (const [key, value] of Object.entries(cookieSettings)) {
-			req.session.userSettings[key] = value;
+		// the cookie is visitor-controlled: only valid settings (utils.cleanUserSetting); unreadable -> ignored
+		try {
+			const cookieSettings = JSON.parse(req.cookies["user-settings"] || "{}");
+			for (const [key, value] of Object.entries(cookieSettings)) {
+				const cleaned = utils.cleanUserSetting(key, value);
+				if (cleaned != null) {
+					req.session.userSettings[key] = cleaned;
+				}
+			}
+		} catch (err) {
+			// not JSON: start with the defaults
 		}
 	}
 
@@ -1181,13 +1194,13 @@ expressApp.use(function(req, res, next) {
 	var time = Date.now() - req.startTime;
 	var userAgent = req.headers['user-agent'];
 	var crawler = utils.getCrawlerFromUserAgentString(userAgent);
-	let ip = (req.headers['x-forwarded-for'] || req.connection.remoteAddress || '').split(',')[0].trim();
 
+	// no visitor IP addresses in the logs
 	if (crawler) {
-		debugAccessLog(`Finished action '${req.path}' (${res.statusCode}) in ${time}ms for crawler '${crawler}' / '${userAgent}', ip=${ip}`);
+		debugAccessLog(`Finished action '${req.path}' (${res.statusCode}) in ${time}ms for crawler '${crawler}' / '${userAgent}'`);
 
 	} else {
-		debugAccessLog(`Finished action '${req.path}' (${res.statusCode}) in ${time}ms for UA '${userAgent}', ip=${ip}`);
+		debugAccessLog(`Finished action '${req.path}' (${res.statusCode}) in ${time}ms for UA '${userAgent}'`);
 	}
 
 	if (!res.headersSent) {
@@ -1212,7 +1225,6 @@ const sharedErrorHandler = (req, err) => {
 		const path = err.toString().substring(err.toString().lastIndexOf(" ") + 1);
 		const userAgent = req.headers['user-agent'];
 		const crawler = utils.getCrawlerFromUserAgentString(userAgent);
-		const ip = req.headers['x-forwarded-for'] || req.socket.remoteAddress; 
 
 		const attributes = { path:path };
 
@@ -1222,7 +1234,7 @@ const sharedErrorHandler = (req, err) => {
 			utils.trackAppEvent("crawlRequest", 1, {"crawler": crawler});
 		}
 
-		debugErrorLog(`404 NotFound: path=${path}, ip=${ip}, userAgent=${userAgent} (crawler=${(crawler != null)}${crawler ? crawler : ""})`);
+		debugErrorLog(`404 NotFound: path=${path}, userAgent=${userAgent} (crawler=${(crawler != null)}${crawler ? crawler : ""})`);
 
 		utils.logError(`NotFound`, err, attributes, false);
 
@@ -1254,9 +1266,11 @@ expressApp.use(function(err, req, res, next) {
 		sharedErrorHandler(req, err);
 	}
 
-	res.status(err.status || 500);
+	// server errors keep their details (template paths, code) in the log only
+	const status = err.status || 500;
+	res.status(status);
 	res.render('error', {
-		message: err.message,
+		message: (status < 500 ? err.message : "Internal error. The details are in the server log."),
 		error: {}
 	});
 });

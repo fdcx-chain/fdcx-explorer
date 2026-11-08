@@ -23,9 +23,12 @@ const onHeadersListener = (config, req, statusCode, startTimeNanos, statTracker)
 		}
 
 		let allActions = "*";
-		if (config.normalizeAction) {
+		if (statusCode == 404) {
+			// every unknown path (scanners) under one name, so they cannot add stat entries
+			action = "(not found)";
+
+		} else if (config.normalizeAction) {
 			action = config.normalizeAction(action);
-			allActions = config.normalizeAction(allActions);
 		}
 
 		statTracker.trackPerformance(`action.${action}`, responseTimeMillis);

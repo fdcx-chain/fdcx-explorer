@@ -444,7 +444,7 @@ router.get("/resetUserSettings", function(req, res, next) {
 
 	res.cookie("user-settings", JSON.stringify(Object.create(null)));
 
-	res.redirect(req.headers.referer || config.baseUrl);
+	res.redirect(utils.sameSiteBack(req));
 });
 
 router.get("/changeSetting", function(req, res, next) {
@@ -453,33 +453,45 @@ router.get("/changeSetting", function(req, res, next) {
 			req.session.userSettings = Object.create(null);
 		}
 
-		if (typeof req.query.name !== "string" || typeof req.query.value !== "string") {
-			res.redirect(req.headers.referer);
+		// settings end up in pages and scripts: only short plain names/values (utils.cleanUserSetting)
+		const value = utils.cleanUserSetting(req.query.name, req.query.value);
+		if (value == null) {
+			res.redirect(utils.sameSiteBack(req));
 
 			return;
 		}
 
-		if (req.query.name == "userTzOffset") {
-			if (parseFloat(req.query.value) == NaN) {
-				res.redirect(req.headers.referer);
+		req.session.userSettings[req.query.name] = value;
 
-				return;
+		// the cookie copy keeps only valid entries too (a broken cookie starts over)
+		let userSettings = Object.create(null);
+		try {
+			for (const [key, val] of Object.entries(JSON.parse(req.cookies["user-settings"] || "{}"))) {
+				const cleaned = utils.cleanUserSetting(key, val);
+				if (cleaned != null) {
+					userSettings[key] = cleaned;
+				}
 			}
+		} catch (err) {
+			// unreadable cookie: replaced below
 		}
-
-		req.session.userSettings[req.query.name.toString()] = req.query.value.toString();
-
-		let userSettings = JSON.parse(req.cookies["user-settings"] || "{}");
-		userSettings[req.query.name] = req.query.value;
+		userSettings[req.query.name] = value;
 
 		res.cookie("user-settings", JSON.stringify(userSettings));
 	}
 
-	res.redirect(req.headers.referer);
+	res.redirect(utils.sameSiteBack(req));
 });
 
+// RPC Browser favorites: only where the RPC tools are open (demo mode or a private explorer)
 router.get("/session-data", function(req, res, next) {
-	if (req.query.action && req.query.data) {
+	if (!config.demoSite && !req.authenticated) {
+		res.status(404).send("Not found.");
+
+		return;
+	}
+
+	if (typeof req.query.action === "string" && typeof req.query.data === "string" && req.query.data.length <= 64) {
 		let action = req.query.action;
 		let data = req.query.data;
 
@@ -488,7 +500,7 @@ router.get("/session-data", function(req, res, next) {
 				req.session.favoriteRpcCommands = [];
 			}
 
-			if (!req.session.favoriteRpcCommands.includes(data)) {
+			if (!req.session.favoriteRpcCommands.includes(data) && req.session.favoriteRpcCommands.length < 100) {
 				req.session.favoriteRpcCommands.push(data);
 			}
 
@@ -506,7 +518,7 @@ router.get("/session-data", function(req, res, next) {
 		}
 	}
 
-	res.redirect(req.headers.referer);
+	res.redirect(utils.sameSiteBack(req));
 });
 
 router.get("/user-settings", asyncHandler(async (req, res, next) => {
@@ -969,7 +981,8 @@ router.post("/search", function(req, res, next) {
 	let query = req.body.query.toLowerCase().trim();
 	let rawCaseQuery = req.body.query.trim();
 
-	req.session.query = req.body.query;
+	// kept in the session to refill the search box: a search is never longer than this
+	req.session.query = String(req.body.query).substring(0, 200);
 	
 	// xpub/ypub/zpub -> redirect: /xyzpub/XXX
 	if (rawCaseQuery.match(/^(xpub|ypub|zpub|Ypub|Zpub).*$/)) {
@@ -1136,7 +1149,7 @@ router.get("/block-height/:blockHeight", asyncHandler(async (req, res, next) => 
 		next();
 
 	} catch (err) {
-		res.locals.userMessageMarkdown = `Failed loading block: height=**${req.params.blockHeight}**`;
+		res.locals.userMessageMarkdown = `Failed loading block: height=**${parseInt(req.params.blockHeight)}**`;
 
 		res.locals.pageErrors.push(utils.logError("389wer07eghdd", err));
 
