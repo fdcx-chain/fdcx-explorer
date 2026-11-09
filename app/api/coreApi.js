@@ -67,17 +67,11 @@ global.lruCaches = [ global.miscLruCache, global.blockLruCache, global.txLruCach
 
 		statTracker.trackEvent("caches.pruned-items", (totalSizeBefore - totalSizeAfter));
 		
+		// size is the number of items in the cache
 		statTracker.trackValue("caches.misc.size", global.miscLruCache.size);
-		statTracker.trackValue("caches.misc.itemCount", global.miscLruCache.itemCount);
-
 		statTracker.trackValue("caches.block.size", global.blockLruCache.size);
-		statTracker.trackValue("caches.block.itemCount", global.blockLruCache.itemCount);
-
 		statTracker.trackValue("caches.tx.size", global.txLruCache.size);
-		statTracker.trackValue("caches.tx.itemCount", global.txLruCache.itemCount);
-
 		statTracker.trackValue("caches.mining.size", global.miningSummaryLruCache.size);
-		statTracker.trackValue("caches.mining.itemCount", global.miningSummaryLruCache.itemCount);
 
 
 		debugLog(`Pruned caches: ${totalSizeBefore.toLocaleString()} -> ${totalSizeAfter.toLocaleString()}`);

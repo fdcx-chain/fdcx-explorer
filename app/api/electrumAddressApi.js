@@ -353,6 +353,51 @@ function lookupTxBlockHash(txid) {
 	});
 }
 
+// Wallet calls (routes/walletApiRouter.js): one request to the first connected server, by script hash.
+
+function firstClient() {
+	if (electrumClients.length == 0) {
+		return Promise.reject({error: "No Electrum Server Connection", userText: noConnectionsErrorText});
+	}
+
+	return Promise.resolve(electrumClients[0]);
+}
+
+function timedRequest(cmd, f) {
+	const startTime = new Date().getTime();
+
+	return firstClient().then(f).then(function(result) {
+		logStats(cmd, new Date().getTime() - startTime, true);
+
+		return result;
+
+	}).catch(function(err) {
+		logStats(cmd, new Date().getTime() - startTime, false);
+
+		throw err;
+	});
+}
+
+// unspent outputs: [{tx_hash, tx_pos, height (0 = unconfirmed), value (smallest unit)}]
+function getScripthashUnspent(scripthash) {
+	return timedRequest("blockchainScripthash_listunspent", (client) => client.blockchainScripthash_listunspent(scripthash));
+}
+
+// {confirmed, unconfirmed} in the smallest unit
+function getScripthashBalance(scripthash) {
+	return timedRequest("blockchainScripthash_getBalance", (client) => client.blockchainScripthash_getBalance(scripthash));
+}
+
+// [{tx_hash, height}]
+function getScripthashHistory(scripthash) {
+	return timedRequest("blockchainScripthash_getHistory", (client) => client.blockchainScripthash_getHistory(scripthash));
+}
+
+// the node checks the transaction; resolves with its txid, rejects with the node's reason
+function broadcastTransaction(txHex) {
+	return timedRequest("blockchainTransaction_broadcast", (client) => client.blockchainTransaction_broadcast(txHex));
+}
+
 function logStats(cmd, dt, success) {
 	if (!global.electrumStats.rpc[cmd]) {
 		global.electrumStats.rpc[cmd] = {count:0, time:0, successes:0, failures:0};
@@ -380,5 +425,9 @@ module.exports = {
 	connectToServers: connectToServers,
 	getAddressDetails: getAddressDetails,
 	lookupTxBlockHash: lookupTxBlockHash,
+	getScripthashUnspent: getScripthashUnspent,
+	getScripthashBalance: getScripthashBalance,
+	getScripthashHistory: getScripthashHistory,
+	broadcastTransaction: broadcastTransaction,
 };
 

@@ -1850,6 +1850,7 @@ module.exports = {
 	getTxTotalInputOutputValues: getTxTotalInputOutputValues,
 	tryParseAddress: tryParseAddress,
 	isBech32Address: isBech32Address,
+	addressNetwork: addressNetwork,
 	rgbToHsl: rgbToHsl,
 	colorHexToRgb: colorHexToRgb,
 	colorHexToHsl: colorHexToHsl,

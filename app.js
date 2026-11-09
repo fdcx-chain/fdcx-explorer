@@ -122,6 +122,7 @@ const cleanupRouter = require('./routes/cleanupRouter.js');
 const baseActionsRouter = require('./routes/baseRouter.js');
 const internalApiActionsRouter = require('./routes/internalApiRouter.js');
 const apiActionsRouter = require('./routes/apiRouter.js');
+const walletApiRouter = require('./routes/walletApiRouter.js');
 const snippetActionsRouter = require('./routes/snippetRouter.js');
 const adminActionsRouter = require('./routes/adminRouter.js');
 const testActionsRouter = require('./routes/testRouter.js');
@@ -205,8 +206,15 @@ if (process.env.BTCEXP_BASIC_AUTH_PASSWORD) {
 // uncomment after placing your favicon in /public
 //expressApp.use(favicon(__dirname + '/public/favicon.ico'));
 //expressApp.use(logger('dev'));
-expressApp.use(bodyParser.json());
-expressApp.use(bodyParser.urlencoded({ extended: false }));
+// The FearDC wallet calls (/api/wallet/, mounted after the rate limits) parse their own body, so a
+// broken one gets their JSON error, and use no browser session (see the session middleware below).
+const walletApiPath = config.baseUrl + "api/wallet/";
+const isWalletApiRequest = (req) => req.path.startsWith(walletApiPath);
+
+const jsonBodyParser = bodyParser.json();
+const formBodyParser = bodyParser.urlencoded({ extended: false });
+expressApp.use((req, res, next) => isWalletApiRequest(req) ? next() : jsonBodyParser(req, res, next));
+expressApp.use((req, res, next) => isWalletApiRequest(req) ? next() : formBodyParser(req, res, next));
 
 
 const sessionConfig = {
@@ -234,7 +242,9 @@ sessionConfig.store = new MemoryStore({
 });
 
 
-expressApp.use(session(sessionConfig));
+// the FearDC wallet calls use no browser session, so they create none
+const sessionMiddleware = session(sessionConfig);
+expressApp.use((req, res, next) => isWalletApiRequest(req) ? next() : sessionMiddleware(req, res, next));
 
 expressApp.use(compression());
 
@@ -292,6 +302,9 @@ if (rateLimitWindowMinutes == -1) {
 	expressApp.use(pageRateLimiter);
 	expressApp.use(dataRateLimiter);
 }
+
+// after the rate limits (they count under /api/), before the session-based page setup and CSRF
+expressApp.use(walletApiPath, walletApiRouter);
 
 
 if (config.baseUrl != '/') {
