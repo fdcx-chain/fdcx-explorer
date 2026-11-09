@@ -1052,12 +1052,26 @@ router.post("/search", function(req, res, next) {
 	}
 });
 
+// a 404 page for a block, transaction or address that does not exist (the views need one to show)
+function notFound(next, what) {
+	const err = new Error(`${what} not found.`);
+	err.status = 404;
+
+	next(err);
+}
+
 router.get("/block-height/:blockHeight", asyncHandler(async (req, res, next) => {
 	try {
 		const { perfId, perfResults } = utils.perfLogNewItem({action:"block-height"});
 		res.locals.perfId = perfId;
 
 		let blockHeight = parseInt(req.params.blockHeight);
+
+		if (!/^[0-9]+$/.test(String(req.params.blockHeight)) || blockHeight > (await coreApi.getBlockchainInfo()).blocks) {
+			notFound(next, "Block");
+
+			return;
+		}
 
 		res.locals.blockHeight = blockHeight;
 
@@ -1167,6 +1181,12 @@ router.get("/block/:blockHash", asyncHandler(async (req, res, next) => {
 		res.locals.perfId = perfId;
 
 		let blockHash = utils.asHash(req.params.blockHash);
+
+		if (blockHash.length != 64 || !(await coreApi.getBlockHeaderByHash(blockHash).catch(() => null))) {
+			notFound(next, "Block");
+
+			return;
+		}
 
 		res.locals.blockHash = blockHash;
 
@@ -1420,6 +1440,12 @@ router.get("/tx/:transactionId", asyncHandler(async (req, res, next) => {
 
 		let txid = utils.asHash(req.params.transactionId);
 
+		if (txid.length != 64) {
+			notFound(next, "Transaction");
+
+			return;
+		}
+
 		let output = -1;
 		if (req.query.output) {
 			output = parseInt(req.query.output);
@@ -1517,6 +1543,12 @@ router.get("/tx/:transactionId", asyncHandler(async (req, res, next) => {
 			// As above, failure to load the tx is expected here and good user feedback is given in the UI.
 			// No need for error userMessage.
 
+		} else if (!res.locals.tx) {
+			// with the transaction index every transaction is known, so the node does not have this one
+			notFound(next, "Transaction");
+
+			return;
+
 		} else {
 			res.locals.userMessageMarkdown = `Failed to load transaction: txid=**${txid}**`;
 		}
@@ -1605,6 +1637,13 @@ router.get("/address/:address", asyncHandler(async (req, res, next) => {
 
 
 		const validateaddressResult = await coreApi.getAddress(address);
+
+		if (!validateaddressResult || !validateaddressResult.isvalid) {
+			notFound(next, "Address");
+
+			return;
+		}
+
 		res.locals.result.validateaddress = validateaddressResult;
 
 		let promises = [];

@@ -285,7 +285,11 @@ function getUtxoSetSummary(useCoinStatsIndexIfAvailable=true, useCacheIfAvailabl
 	return tryCacheThenRpcApi(miscCache, "getUtxoSetSummary", FIFTEEN_MIN, async () => {
 		let utxoSetSummary = utxoSetFileCache.tryLoadJson();
 
-		if (utxoSetSummary && useCacheIfAvailable) {
+		// the copy on disk is used only while it is fresh: the 30-minute refresh is skipped in slow device mode,
+		// so an old copy would be shown forever (a small chain counts its UTXO set in a moment)
+		const fresh = utxoSetSummary && utxoSetSummary.lastUpdated && (Date.now() - utxoSetSummary.lastUpdated < FIFTEEN_MIN);
+
+		if (fresh && useCacheIfAvailable) {
 			return utxoSetSummary;
 
 		} else {

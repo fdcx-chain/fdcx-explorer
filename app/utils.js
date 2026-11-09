@@ -1598,8 +1598,13 @@ function difficultyAdjustmentEstimates(eraStartBlockHeader, currentBlockHeader) 
 		textColorClass = "text-danger";
 	}
 
+	// at the lowest difficulty a slow epoch changes nothing, it can not go lower
+	const powLimitBits = coinConfig.powLimitBitsByNetwork && coinConfig.powLimitBitsByNetwork[global.activeBlockchain];
+	const atMinimum = !!powLimitBits && currentBlockHeader.bits == powLimitBits && diffAdjSign == "-";
+
 	return {
 		estimateAvailable: blockCount > 30 && !isNaN(diffAdjPercent),
+		atMinimum: atMinimum,
 
 		blockCount: blockCount,
 		blocksLeft: blocksUntilDifficultyAdjustment,

@@ -208,12 +208,17 @@ if (exchangeRates)
 
 			+summaryItem("Difficulty Δ", difficultyAdjustmentData.estimateAvailable ? desc : null)
 				if (difficultyAdjustmentData.estimateAvailable)
-					span(class=(difficultyAdjustmentData.delta >= 0 ? "text-success" : "text-danger"))
-						if (difficultyAdjustmentData.sign == "+")
-							| +
+					if (difficultyAdjustmentData.atMinimum)
+						span.text-muted.border-dotted(title="Blocks come slower than 1 per minute, but the difficulty is at its minimum already, so it stays there.", data-bs-toggle="tooltip") 0
+							small.ms-1 % (minimum)
 
-						| #{difficultyAdjustmentData.delta.toDP(2)}
-						small.ms-1 %
+					else
+						span(class=(difficultyAdjustmentData.delta >= 0 ? "text-success" : "text-danger"))
+							if (difficultyAdjustmentData.sign == "+")
+								| +
+
+							| #{difficultyAdjustmentData.delta.toDP(2)}
+							small.ms-1 %
 
 					span.text-tiny.text-muted.ms-2
 						| (
@@ -324,14 +329,14 @@ if (exchangeRates)
 					span.ms-1(class=colorClass_totalFees)
 						+valueDisplay(mempoolInfo.total_fee, {hideLessSignificantDigits:true})
 
+		//- an item of the row above, counted there (a row of its own had no item count, its classes said NaN)
 		if (mempoolInfo && global.activeBlockchain != "signet")
-			+summaryRow
-				+summaryItem("Next Block", "A prediction for what transactions will be included in the next block, yet to be mined. Built from \"getblocktemplate\".", null, null, "icon:bi-minecart-loaded", "./next-block", "View next block details")
+			+summaryItem("Next Block", "A prediction for what transactions will be included in the next block, yet to be mined. Built from \"getblocktemplate\".", null, null, "icon:bi-minecart-loaded", "./next-block", "View next block details")
 
-					#index-next-block
-						.text-center.text-reset.pb-4
-							.mt-2
-							.spinner-border.spinner-border-sm
+				#index-next-block
+					.text-center.text-reset.pb-4
+						.mt-2
+						.spinner-border.spinner-border-sm
 
 
 		if (false)

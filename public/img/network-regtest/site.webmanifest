@@ -1,6 +1,6 @@
 {
-    "name": "FearDC Regtest Explorer",
-    "short_name": "FearDC Regtest",
+    "name": "FDCX Regtest Explorer",
+    "short_name": "FDCX Regtest",
     "icons": [
         {
             "src": "/img/network-regtest/android-chrome-256x256.png",

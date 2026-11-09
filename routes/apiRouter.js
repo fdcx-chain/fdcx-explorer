@@ -651,20 +651,23 @@ router.get("/mining/hashrate", asyncHandler(async (req, res, next) => {
 				try {
 					const hashrate = await coreApi.getNetworkHashrate(x);
 					let summary = utils.formatLargeNumber(hashrate, decimals);
-					
+
+					// below 1,000 the formatter gives no unit (testnet at minimum difficulty), plain hash then
+					const scale = Object.assign({val:1, name:"", abbreviation:"", exponent:"0"}, summary[1]);
+
 					rates[index] = {
 						val: parseFloat(summary[0]),
 
-						unit: `${summary[1].name}hash`,
-						unitAbbreviation: `${summary[1].abbreviation}H`,
-						unitExponent: summary[1].exponent,
-						unitMultiplier: summary[1].val,
+						unit: `${scale.name}hash`,
+						unitAbbreviation: `${scale.abbreviation}H`,
+						unitExponent: scale.exponent,
+						unitMultiplier: scale.val,
 
-						raw: summary[0] * summary[1].val,
-						
-						string1: `${summary[0]}x10^${summary[1].exponent}`,
-						string2: `${summary[0]}e${summary[1].exponent}`,
-						string3: `${(summary[0] * summary[1].val).toLocaleString()}`
+						raw: summary[0] * scale.val,
+
+						string1: `${summary[0]}x10^${scale.exponent}`,
+						string2: `${summary[0]}e${scale.exponent}`,
+						string3: `${(summary[0] * scale.val).toLocaleString()}`
 					};
 
 					resolve();

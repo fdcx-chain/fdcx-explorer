@@ -120,10 +120,10 @@ module.exports = {
 		"regtest": "#777"
 	},
 	siteTitlesByNetwork: {
-		"main":"FearDC Explorer",
-		"test":"FearDC Testnet Explorer",
-		"regtest":"FearDC Regtest Explorer",
-		"signet":"FearDC Signet Explorer",
+		"main":"FDCX Explorer",
+		"test":"FDCX Testnet Explorer",
+		"regtest":"FDCX Regtest Explorer",
+		"signet":"FDCX Signet Explorer",
 	},
 	demoSiteUrlsByNetwork: {
 		"main": "https://explorer.feardc.net",
@@ -140,6 +140,13 @@ module.exports = {
 	minTxBytes: 166,
 	minTxWeight: 166 * 4,
 	difficultyAdjustmentBlockCount: 20160,   // nPowTargetTimespan(2wk) / nPowTargetSpacing(60s)
+	// compact bits of powLimit (chainparams.cpp), the lowest difficulty; it can not adjust below it
+	powLimitBitsByNetwork: {
+		"main": "1d00ffff",
+		"test": "2000ffff",
+		"regtest": "207fffff",
+		"signet": "1e0377ae"
+	},
 	maxSupplyByNetwork: {
 		"main": new Decimal(3335442368),
 		"test": new Decimal(3335442368),

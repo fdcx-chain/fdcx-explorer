@@ -9,7 +9,7 @@ html(lang="en")
 		meta(name="csrf-token", content=csrfToken)
 		meta(name="viewport", content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=0, shrink-to-fit=no")
 
-		meta(name="description" content="FearDC (FDCX) block explorer. Every block, transaction and address is read straight from a FearDC node.")
+		meta(name="description" content="FDCX block explorer. Every block, transaction and address is read straight from an FDCX node.")
 		
 		if (!homepage)
 			link(rel="stylesheet", href=assetUrl(`./style/highlight.min.css`), integrity=assetIntegrity("highlight.min.css"), crossorigin="anonymous")
@@ -18,8 +18,8 @@ html(lang="en")
 		+themeCss
 
 
-		meta(property="og:title" content=(metaTitle != undefined ? metaTitle : "FearDC Explorer"))
-		meta(property="og:description" content=(metaDesc != undefined ? metaDesc : "FearDC (FDCX) block explorer. Every block, transaction and address is read straight from a FearDC node."))
+		meta(property="og:title" content=(metaTitle != undefined ? metaTitle : "FDCX Explorer"))
+		meta(property="og:description" content=(metaDesc != undefined ? metaDesc : "FDCX block explorer. Every block, transaction and address is read straight from an FDCX node."))
 
 		link(rel="icon", type="image/svg+xml", href=assetUrl("./img/network-mainnet/icon.svg"))
 		link(rel="apple-touch-icon", sizes="256x256", href=assetUrl("./img/network-mainnet/apple-touch-icon.png"))
@@ -28,8 +28,8 @@ html(lang="en")
 		link(rel="manifest", href="./img/network-mainnet/site.webmanifest")
 		link(rel="mask-icon", href="./img/network-mainnet/safari-pinned-tab.svg", color="#0f8b8d")
 		link(rel="shortcut icon", href="./img/network-mainnet/favicon.ico")
-		meta(name="apple-mobile-web-app-title", content="FearDC Explorer")
-		meta(name="application-name", content="FearDC Explorer")
+		meta(name="apple-mobile-web-app-title", content="FDCX Explorer")
+		meta(name="application-name", content="FDCX Explorer")
 		meta(name="theme-color" content="#022e70")
 
 		include includes/debug-overrides.pug

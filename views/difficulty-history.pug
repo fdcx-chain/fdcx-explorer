@@ -12,8 +12,9 @@ block content
 
 		ul.mb-0.ms-n3
 			li Mining difficulty adjusts automatically every #{coinConfig.difficultyAdjustmentBlockCount.toLocaleString()} blocks.
-			li The adjustment aims to maintain an average block-mining time of #{coinConfig.targetBlockTimeMinutes} minutes.
-			li An increase in the difficulty indicates that the average block-mining time during the previous adjustment epoch was less than #{coinConfig.targetBlockTimeMinutes} minutes (due to more miners joining the network and searching for blocks).
+			- const minutesText = `${coinConfig.targetBlockTimeMinutes} minute${coinConfig.targetBlockTimeMinutes == 1 ? "" : "s"}`;
+			li The adjustment aims to maintain an average block-mining time of #{minutesText}.
+			li An increase in the difficulty indicates that the average block-mining time during the previous adjustment epoch was less than #{minutesText} (due to more miners joining the network and searching for blocks).
 			li A decrease in difficulty indicates miners have left the network so finding each block is adjusted to be easier for the smaller number remaining.
 			li The numeric Difficulty is a multiple of the difficulty of finding the easiest block (Block #0).
 
