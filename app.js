@@ -1126,19 +1126,25 @@ expressApp.use(function(req, res, next) {
 	res.locals.userTzOffset = userSettings.userTzOffset || "unset";
 	res.locals.browserTzOffset = userSettings.browserTzOffset || "0";
 
-	// tools a visitor cannot open are left out of the menus: Peers only on a private explorer
-	// (BTCEXP_BASIC_AUTH_PASSWORD), the RPC tools there or in demo mode (same rules as their routes)
-	res.locals.hiddenToolUrls = [];
-	if (!req.authenticated) {
-		res.locals.hiddenToolUrls.push("./peers");
+	// the admin pages have their own login (BTCEXP_ADMIN_PASSWORD), the menu links them only for a visitor
+	// whose session passed it (app/adminAuth.js), or on a private explorer; the links open nothing by themselves
+	const adminVisitor = !!req.authenticated || !!(req.session && req.session.isAdmin);
 
-		if (!config.demoSite) {
-			res.locals.hiddenToolUrls.push("./rpc-browser", "./rpc-terminal");
-		}
+	// tools a visitor cannot open are left out of the menus: Peers only for the admin, the RPC tools
+	// on a private explorer (BTCEXP_BASIC_AUTH_PASSWORD) or in demo mode (same rules as their routes)
+	res.locals.hiddenToolUrls = [];
+	if (!adminVisitor) {
+		res.locals.hiddenToolUrls.push("./peers");
 	}
 
-	// the admin pages have their own login (BTCEXP_ADMIN_PASSWORD), so the public menu does not link them
-	res.locals.adminMenuLink = !!req.authenticated;
+	if (!req.authenticated && !config.demoSite) {
+		res.locals.hiddenToolUrls.push("./rpc-browser", "./rpc-terminal");
+	}
+
+	res.locals.adminMenuLink = adminVisitor;
+
+	// raw error details (RPC errors, internal data) only where the request itself is authenticated
+	res.locals.showErrorDetails = !!req.authenticated;
 
 
 	if (!["/", "/connect"].includes(req.originalUrl)) {

@@ -24,6 +24,14 @@ module.exports = function adminOnly(req, res, next) {
 	const wanted = crypto.createHash("sha256").update(adminPassword).digest();
 
 	if (cred && crypto.timingSafeEqual(given, wanted)) {
+		// the login is sent only to the pages that asked for it, so the session remembers it for the menu links;
+		// it opens nothing, every admin page checks the password again
+		if (req.session) {
+			req.session.isAdmin = true;
+		}
+
+		res.locals.adminMenuLink = true;
+
 		return next();
 	}
 

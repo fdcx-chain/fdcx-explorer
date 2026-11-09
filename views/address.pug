@@ -248,7 +248,7 @@ block content
 										else
 											span.text-danger Error retrieving transaction history (##{errIndex + 1})
 											//- the raw error can carry server details: for a logged-in admin only
-											if (adminMenuLink)
+											if (showErrorDetails)
 												pre
 													code.json #{JSON.stringify(err, null, 4)}
 

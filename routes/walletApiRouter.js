@@ -152,6 +152,47 @@ function toSats(value) {
 	return new Decimal(value).times(1e8).toNumber();
 }
 
+// first output that pays someone else, the receiver of a payment
+function otherOutputAddress(tx, address) {
+	for (const vout of tx.vout) {
+		const addresses = vout.scriptPubKey ? utils.getVoutAddresses(vout) : [];
+
+		if (addresses.length > 0 && addresses[0] != address) {
+			return addresses[0];
+		}
+	}
+
+	return "";
+}
+
+// address that paid the first input: the address itself when it spent own coins, "coinbase" for a mined block
+async function firstInputAddress(tx, address, ownOutputs) {
+	if (!tx || tx.vin.length == 0) {
+		return "";
+	}
+
+	const vin = tx.vin[0];
+
+	if (vin.coinbase) {
+		return "coinbase";
+	}
+
+	if (ownOutputs.has(`${vin.txid}:${vin.vout}`)) {
+		return address;
+	}
+
+	try {
+		const prevTx = await coreApi.getRawTransaction(vin.txid);
+		const prevOut = prevTx && prevTx.vout[vin.vout];
+		const addresses = prevOut ? utils.getVoutAddresses(prevOut) : [];
+
+		return addresses.length > 0 ? addresses[0] : "";
+
+	} catch (err) {
+		return "";
+	}
+}
+
 // newest transactions of one address with what it received and sent in each (smallest units), for the wallet history.
 // Inputs are matched against outputs of the address's own history, so no transaction is read twice; an input that
 // spends an output older than the read window is not counted.
@@ -214,9 +255,16 @@ router.get("/history/:address", async (req, res) => {
 				height: (item.height > 0) ? item.height : 0,
 				time: tx ? (tx.blocktime || tx.time || 0) : 0,
 				received: receivedByTxid[item.tx_hash] || 0,
-				sent: sent
+				sent: sent,
+				from: "",
+				to: tx ? otherOutputAddress(tx, address) : ""
 			};
 		});
+
+		// who paid: address of the first input, "coinbase" for a mined block; one lookup per shown transaction, cached
+		await Promise.all(shown.map(async (item, index) => {
+			item.from = await firstInputAddress(txs[index], address, ownOutputs);
+		}));
 
 		res.json({success:true, address:address, tip:chainInfo.blocks, txCount:history.length, txs:shown});
 
