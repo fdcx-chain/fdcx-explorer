@@ -2,6 +2,69 @@ extends ../layout
 
 include ./admin-mixins.pug
 
+mixin sendRows(list)
+	.table-responsive
+		table.table.table-striped
+			thead
+				tr
+					th Time
+					th IP
+					th Client
+					th From
+					th To
+					th Result
+
+			tbody
+				each send in list
+					tr
+						td.text-nowrap
+							| #{moment.utc(send.time).format("YYYY-MM-DD HH:mm:ss")}
+							small.text-muted.ms-1 UTC
+							if (send.count > 1)
+								div
+									small.text-muted sent #{send.count.toLocaleString()}×, last #{moment.utc(send.lastTime).format("YYYY-MM-DD HH:mm:ss")} UTC
+
+						td.font-monospace.text-break
+							| #{send.ip}
+							if (send.count > 1 && send.lastIp != send.ip)
+								div
+									small.text-muted last #{send.lastIp}
+
+						td.text-nowrap
+							| #{send.client}
+							if (send.count > 1 && send.lastClient != send.client)
+								div
+									small.text-muted last #{send.lastClient}
+
+						td
+							if (send.from)
+								a.font-monospace.text-break(href=`./address/${send.from}`) #{send.from}
+								if (send.inputCount > 1)
+									small.text-muted.ms-1 (+#{send.inputCount - 1} inputs)
+							else if (send.inputCount > 0)
+								span.text-muted #{send.inputCount} inputs
+
+						td
+							each output in send.outputs
+								div
+									if (output.address)
+										a.font-monospace.text-break(href=`./address/${output.address}`) #{output.address}
+									else
+										span.text-muted (no address)
+									span.ms-2.text-nowrap #{output.value} #{coinConfig.ticker}
+
+							if (send.outputCount > send.outputs.length)
+								small.text-muted +#{send.outputCount - send.outputs.length} more outputs
+
+						td
+							if (send.ok)
+								a.font-monospace.text-break(href=`./tx/${send.txid}`) #{send.txid}
+								if (send.known)
+									div
+										small.text-warning already known to node, sent again: not a payment of this IP
+							else
+								span.text-danger #{send.error}
+
 block headContent
 	title Latest Transfers
 
@@ -11,56 +74,20 @@ block content
 	+pageTitle("Latest Transfers")
 
 	+contentSection
-		p.text-muted Sends of the FearDC wallet API, newest first, the last #{maxSends.toLocaleString()}. Kept in memory only, a restart clears them.
+		p.text-muted Sends of the FearDC wallet API, newest first. Kept in memory only, a restart clears them.
+
+		h5 Sent
+		p.text-muted The last #{maxSends.toLocaleString()} transactions the node took. The same transaction sent again moves up and is counted, it gets no new row.
 
 		if (sends.length == 0)
 			p No sends since the last start.
-
 		else
-			.table-responsive
-				table.table.table-striped
-					thead
-						tr
-							th Time
-							th IP
-							th Client
-							th From
-							th To
-							th Result
+			+sendRows(sends)
 
-					tbody
-						each send in sends
-							tr
-								td.text-nowrap
-									| #{moment.utc(send.time).format("YYYY-MM-DD HH:mm:ss")}
-									small.text-muted.ms-1 UTC
+		h5.mt-4 Failed
+		p.text-muted The last #{maxFailed.toLocaleString()} sends the node refused, at most #{maxFailedPerIp} of one IP.
 
-								td.font-monospace.text-break #{send.ip}
-
-								td.text-nowrap #{send.client}
-
-								td
-									if (send.from)
-										a.font-monospace.text-break(href=`./address/${send.from}`) #{send.from}
-										if (send.inputCount > 1)
-											small.text-muted.ms-1 (+#{send.inputCount - 1} inputs)
-									else if (send.inputCount > 0)
-										span.text-muted #{send.inputCount} inputs
-
-								td
-									each output in send.outputs
-										div
-											if (output.address)
-												a.font-monospace.text-break(href=`./address/${output.address}`) #{output.address}
-											else
-												span.text-muted (no address)
-											span.ms-2.text-nowrap #{output.value} #{coinConfig.ticker}
-
-									if (send.outputCount > send.outputs.length)
-										small.text-muted +#{send.outputCount - send.outputs.length} more outputs
-
-								td
-									if (send.ok)
-										a.font-monospace.text-break(href=`./tx/${send.txid}`) #{send.txid}
-									else
-										span.text-danger #{send.error}
+		if (failed.length == 0)
+			p No failed sends since the last start.
+		else
+			+sendRows(failed)

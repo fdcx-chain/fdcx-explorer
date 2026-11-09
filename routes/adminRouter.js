@@ -92,8 +92,11 @@ router.get("/os-stats", function(req, res, next) {
 
 // sends of the FearDC wallet API with sender IP, memory only (app/walletSends.js)
 router.get("/transfers", function(req, res, next) {
-	res.locals.sends = walletSends.getAll();
+	res.locals.sends = walletSends.getSends();
+	res.locals.failed = walletSends.getFailed();
 	res.locals.maxSends = walletSends.maxSends;
+	res.locals.maxFailed = walletSends.maxFailed;
+	res.locals.maxFailedPerIp = walletSends.maxFailedPerIp;
 
 	res.render("admin/transfers");
 
@@ -150,11 +153,11 @@ router.get("/app-stats", function(req, res, next) {
 
 
 router.get('/heapdump', (req, res) => {
-	const ip = req.headers['x-forwarded-for'] || req.connection.remoteAddress;
+	const ip = req.ip; // note: client address after trust proxy, a header alone can not make it local
 
 	debugLog(`Heap dump requested...`);
 
-	if (ip == "127.0.0.1") {
+	if ((ip == "127.0.0.1") || (ip == "::1") || (ip == "::ffff:127.0.0.1")) {
 		const filename = `./heapDump-${Date.now()}.heapsnapshot`;
 		const heapdumpStream = v8.getHeapSnapshot();
 		const fileStream = fs.createWriteStream(filename);

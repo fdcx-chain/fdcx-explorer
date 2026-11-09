@@ -363,19 +363,109 @@ function firstClient() {
 	return Promise.resolve(electrumClients[0]);
 }
 
+// At most this many wallet calls run on Electrum at once, the rest wait in order, so a burst can not flood it.
+const maxInFlight = 16;
+const maxWaiting = 2000; // more waiting calls are refused at once
+let inFlight = 0;
+const waiting = [];
+
+function takeSlot() {
+	if (inFlight < maxInFlight) {
+		inFlight++;
+
+		return Promise.resolve();
+	}
+
+	if (waiting.length >= maxWaiting) {
+		return Promise.reject({error: "Explorer is busy, try again later."});
+	}
+
+	return new Promise((resolve) => waiting.push(resolve));
+}
+
+function giveSlot() {
+	const next = waiting.shift();
+
+	if (next) {
+		next(); // note: slot goes on to the next call, count stays
+	} else {
+		inFlight--;
+	}
+}
+
+// Electrum client has no time limit of its own, a hung connection would keep a slot forever. After the limit the
+// slot is free again and the call fails; for a send that means its outcome is unknown.
+const requestTimeoutMs = 30 * 1000;
+
 function timedRequest(cmd, f) {
-	const startTime = new Date().getTime();
+	return takeSlot().then(function() {
+		const startTime = new Date().getTime();
+		let released = false;
 
-	return firstClient().then(f).then(function(result) {
-		logStats(cmd, new Date().getTime() - startTime, true);
+		const release = function() {
+			if (!released) {
+				released = true;
+				giveSlot();
+			}
+		};
 
-		return result;
+		const call = firstClient().then(f).then(function(result) {
+			logStats(cmd, new Date().getTime() - startTime, true);
 
-	}).catch(function(err) {
-		logStats(cmd, new Date().getTime() - startTime, false);
+			return result;
+
+		}).catch(function(err) {
+			logStats(cmd, new Date().getTime() - startTime, false);
+
+			throw err;
+		});
+
+		const timeout = new Promise(function(resolve, reject) {
+			const timer = setTimeout(() => reject({error: "Electrum server did not answer in time."}), requestTimeoutMs);
+
+			call.then(() => clearTimeout(timer), () => clearTimeout(timer));
+		});
+
+		return Promise.race([call, timeout]).finally(release);
+	});
+}
+
+// Balance and history of one address are kept 10 s, many clients asking for the same one cost one call. The answer
+// is shared, callers must not change it. Unspent outputs are never kept: a payment must not use coins already spent.
+const shortCacheMs = 10 * 1000;
+const shortCacheMax = 10000;
+const shortCache = new Map(); // "call:scripthash" -> {at, promise}, oldest first
+
+function shortCached(cmd, scripthash, f) {
+	const key = cmd + ":" + scripthash;
+	const now = Date.now();
+	const hit = shortCache.get(key);
+
+	if (hit && (now - hit.at < shortCacheMs)) {
+		return hit.promise;
+	}
+
+	if (hit) {
+		shortCache.delete(key);
+	}
+
+	while (shortCache.size >= shortCacheMax) {
+		shortCache.delete(shortCache.keys().next().value);
+	}
+
+	const promise = timedRequest(cmd, f).catch(function(err) {
+		const kept = shortCache.get(key);
+
+		if (kept && (kept.promise === promise)) { // note: a failed answer is not kept
+			shortCache.delete(key);
+		}
 
 		throw err;
 	});
+
+	shortCache.set(key, {at:now, promise:promise});
+
+	return promise;
 }
 
 // unspent outputs: [{tx_hash, tx_pos, height (0 = unconfirmed), value (smallest unit)}]
@@ -385,12 +475,17 @@ function getScripthashUnspent(scripthash) {
 
 // {confirmed, unconfirmed} in the smallest unit
 function getScripthashBalance(scripthash) {
-	return timedRequest("blockchainScripthash_getBalance", (client) => client.blockchainScripthash_getBalance(scripthash));
+	return shortCached("blockchainScripthash_getBalance", scripthash, (client) => client.blockchainScripthash_getBalance(scripthash));
 }
 
 // [{tx_hash, height}]
 function getScripthashHistory(scripthash) {
-	return timedRequest("blockchainScripthash_getHistory", (client) => client.blockchainScripthash_getHistory(scripthash));
+	return shortCached("blockchainScripthash_getHistory", scripthash, (client) => client.blockchainScripthash_getHistory(scripthash));
+}
+
+// true when the server has this transaction already, in mempool or in a block; any failure counts as not known
+function knowsTransaction(txid) {
+	return timedRequest("blockchainTransaction_get", (client) => client.blockchainTransaction_get(txid, false)).then(() => true, () => false);
 }
 
 // the node checks the transaction; resolves with its txid, rejects with the node's reason
@@ -428,6 +523,7 @@ module.exports = {
 	getScripthashUnspent: getScripthashUnspent,
 	getScripthashBalance: getScripthashBalance,
 	getScripthashHistory: getScripthashHistory,
+	knowsTransaction: knowsTransaction,
 	broadcastTransaction: broadcastTransaction,
 };
 

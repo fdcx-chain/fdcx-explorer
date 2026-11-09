@@ -1,5 +1,11 @@
 This changelog tracks changes to the public API available at `/api`. It is kept separate from the app changelog, so the API can follow semantic versioning on its own.
 
+##### v1.0.1
+###### 2026-11-09
+
+* Wallet calls have their own limit by cost per visitor (answer 429 with Retry-After), balance and history answers can be up to 10 s old
+* Sending answers 400 only when the node refused the transaction, 503 when the outcome is unknown (the transaction may have been sent)
+
 ##### v1.0.0
 ###### 2026-11-08
 

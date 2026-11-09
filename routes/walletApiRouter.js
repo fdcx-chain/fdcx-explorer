@@ -15,6 +15,7 @@ const router = express.Router();
 const crypto = require("crypto");
 const bitcoinjs = require('bitcoinjs-lib');
 const ecc = require('tiny-secp256k1');
+const { ipKeyGenerator } = require("express-rate-limit");
 
 const Decimal = require("decimal.js");
 
@@ -31,19 +32,68 @@ const maxAddresses = 50;         // addresses per request (each costs two Electr
 const maxTxHexLength = 100000;   // hex characters of a signed transaction (50 KB, a wallet payment is far smaller)
 const maxHistoryShown = 25;      // newest transactions in a history answer
 const maxHistoryRead = 200;      // newest transactions read to find which inputs spent coins of the address
+const maxInputLookups = 100;     // earlier transactions read for inputs of shown ones that spend older coins
 
 const userAgentRegex = /^FearDC\/[0-9]/;
+
+// Cost limit: the general data limit counts requests, but one request here can make 100 Electrum calls.
+// Each visitor (IPv6 per /56, like the other limits) has this much per rate limit window; a FearDC that polls
+// one address every 30 s uses about 60 in 15 minutes.
+const costBudget = 600;
+const costWindowMs = Number(config.rateLimiting.windowMinutes) * 60 * 1000;
+const costSpent = new Map(); // visitor -> {resetAt, used}
+let costPruneAt = 0;
+
+function requestCost(req) {
+	if (req.method == "POST") {
+		return 1;
+	}
+
+	const parts = req.path.split("/"); // "", call, argument
+	const call = String(parts[1] || "").toLowerCase(); // note: express routes are case insensitive
+
+	if (call == "addresses") {
+		const count = String(parts[2] || "").split(",").filter(a => a.length > 0).length;
+
+		return 2 * Math.min(maxAddresses, Math.max(1, count));
+	}
+
+	if (call == "history") {
+		return 10;
+	}
+
+	if (call == "utxos") {
+		return 2;
+	}
+
+	return 1;
+}
 
 function fail(res, status, error) {
 	res.status(status).json({success:false, error:error});
 }
 
-// the Electrum script hash of an address of the active chain, or null when it is not a valid address
-function scripthashOf(address) {
+// {address, scripthash} of an address of the active chain, or null when it is not a valid address. Address is the
+// form the node uses (bech32 in lower case, it may come in upper case), so it can be compared with node answers.
+function addressInfo(text) {
+	// note: witness versions above 1 are not in use, bitcoinjs writes a long warning to the log for each one it converts
 	try {
-		const script = bitcoinjs.address.toOutputScript(address, utils.addressNetwork());
+		if (bitcoinjs.address.fromBech32(text).version > 1) {
+			return null;
+		}
 
-		return crypto.createHash("sha256").update(script).digest().reverse().toString("hex");
+	} catch (err) {
+		// a base58 address or no address, checked below
+	}
+
+	try {
+		const network = utils.addressNetwork();
+		const script = bitcoinjs.address.toOutputScript(text, network);
+
+		return {
+			address: bitcoinjs.address.fromOutputScript(script, network),
+			scripthash: crypto.createHash("sha256").update(script).digest().reverse().toString("hex")
+		};
 
 	} catch (err) {
 		return null;
@@ -63,6 +113,12 @@ function errorText(err) {
 	return "Request failed.";
 }
 
+// the server's answer to a send that the node refused is a JSON-RPC error {code, message}; a lost connection, no
+// server, busy or a time limit are other objects, there the node may still have the transaction
+function nodeRefused(err) {
+	return !!err && !(err instanceof Error) && (typeof err.code === "number") && (typeof err.message === "string");
+}
+
 
 router.use((req, res, next) => {
 	if (!userAgentRegex.test(req.get("user-agent") || "")) {
@@ -80,18 +136,59 @@ router.use((req, res, next) => {
 	next();
 });
 
+router.use((req, res, next) => {
+	if (!(costWindowMs > 0)) { // note: rate limiting turned off (-1)
+		next();
+
+		return;
+	}
+
+	const now = Date.now();
+
+	if (now >= costPruneAt) {
+		for (const [key, entry] of costSpent) {
+			if (now >= entry.resetAt) {
+				costSpent.delete(key);
+			}
+		}
+
+		costPruneAt = now + 60 * 1000;
+	}
+
+	const key = ipKeyGenerator(req.ip || "", 56);
+	let entry = costSpent.get(key);
+
+	if (!entry || now >= entry.resetAt) {
+		entry = {resetAt:now + costWindowMs, used:0};
+		costSpent.set(key, entry);
+	}
+
+	const cost = requestCost(req);
+
+	if (entry.used + cost > costBudget) {
+		res.set("Retry-After", String(Math.ceil((entry.resetAt - now) / 1000)));
+		fail(res, 429, "Too many requests, please try again later.");
+
+		return;
+	}
+
+	entry.used += cost;
+	next();
+});
+
 // after the user-agent check, so others are refused before their body is read; 100 KB holds maxTxHexLength
 router.use(bodyParser.json({limit: "100kb"}));
 
 // unspent outputs of one address (to build a payment)
 router.get("/utxos/:address", async (req, res) => {
-	const address = String(req.params.address);
-	const scripthash = scripthashOf(address);
-	if (!scripthash) {
+	const info = addressInfo(String(req.params.address));
+	if (!info) {
 		fail(res, 400, "Invalid address");
 
 		return;
 	}
+
+	const {address, scripthash} = info;
 
 	try {
 		const unspent = await electrumAddressApi.getScripthashUnspent(scripthash);
@@ -119,18 +216,18 @@ router.get("/addresses/:addresses", async (req, res) => {
 	}
 
 	try {
-		const results = await Promise.all(addresses.map(async (address) => {
-			const scripthash = scripthashOf(address);
-			if (!scripthash) {
-				return {address:address, error:"Invalid address"};
+		const results = await Promise.all(addresses.map(async (text) => {
+			const info = addressInfo(text);
+			if (!info) {
+				return {address:text, error:"Invalid address"};
 			}
 
 			const [balance, history] = await Promise.all([
-				electrumAddressApi.getScripthashBalance(scripthash),
-				electrumAddressApi.getScripthashHistory(scripthash)
+				electrumAddressApi.getScripthashBalance(info.scripthash),
+				electrumAddressApi.getScripthashHistory(info.scripthash)
 			]);
 
-			return {address:address, confirmed:balance.confirmed, unconfirmed:balance.unconfirmed, txCount:history.length};
+			return {address:info.address, confirmed:balance.confirmed, unconfirmed:balance.unconfirmed, txCount:history.length};
 		}));
 
 		res.json({success:true, addresses:results});
@@ -194,16 +291,17 @@ async function firstInputAddress(tx, address, ownOutputs) {
 }
 
 // newest transactions of one address with what it received and sent in each (smallest units), for the wallet history.
-// Inputs are matched against outputs of the address's own history, so no transaction is read twice; an input that
-// spends an output older than the read window is not counted.
+// Inputs are matched against outputs of the address's own history; inputs of shown transactions that spend an
+// output older than the read window are read directly, up to maxInputLookups transactions.
 router.get("/history/:address", async (req, res) => {
-	const address = String(req.params.address);
-	const scripthash = scripthashOf(address);
-	if (!scripthash) {
+	const info = addressInfo(String(req.params.address));
+	if (!info) {
 		fail(res, 400, "Invalid address");
 
 		return;
 	}
+
+	const {address, scripthash} = info;
 
 	try {
 		const [history, chainInfo] = await Promise.all([
@@ -234,6 +332,35 @@ router.get("/history/:address", async (req, res) => {
 			});
 
 			receivedByTxid[tx.txid] = received;
+		});
+
+		// note: dust can push the coins that a shown transaction spends out of the read window, so its other inputs are read directly
+		const unknown = new Set();
+
+		txs.slice(0, maxHistoryShown).forEach(tx => {
+			if (!tx) {
+				return;
+			}
+
+			tx.vin.forEach(vin => {
+				if (!vin.coinbase && !ownOutputs.has(`${vin.txid}:${vin.vout}`) && unknown.size < maxInputLookups) {
+					unknown.add(vin.txid);
+				}
+			});
+		});
+
+		const earlier = await Promise.all([...unknown].map(txid => coreApi.getRawTransaction(txid).catch(() => null)));
+
+		earlier.forEach(prevTx => {
+			if (!prevTx) {
+				return;
+			}
+
+			prevTx.vout.forEach(vout => {
+				if (vout.scriptPubKey && utils.getVoutAddresses(vout).includes(address)) {
+					ownOutputs.set(`${prevTx.txid}:${vout.n}`, toSats(vout.value));
+				}
+			});
 		});
 
 		const shown = read.slice(0, maxHistoryShown).map((item, index) => {
@@ -278,10 +405,26 @@ router.get("/history/:address", async (req, res) => {
 // send a signed transaction: body {"hex": "..."}; the node checks it and answers with its txid or the reason
 router.post("/tx", async (req, res) => {
 	const hex = (req.body && typeof req.body.hex === "string") ? req.body.hex.trim() : "";
-	if (hex.length == 0 || hex.length > maxTxHexLength || hex.length % 2 != 0 || !/^[0-9a-fA-F]+$/.test(hex)) {
+	if (hex.length > maxTxHexLength) {
+		fail(res, 400, `Transaction is too large, at most ${maxTxHexLength / 2} bytes.`);
+
+		return;
+	}
+
+	if (hex.length == 0 || hex.length % 2 != 0 || !/^[0-9a-fA-F]+$/.test(hex)) {
 		fail(res, 400, "Body must be JSON {\"hex\": \"<signed transaction in hex>\"}.");
 
 		return;
+	}
+
+	// note: anybody can pass on a transaction from mempool, the transfers page must not show it as this sender's payment
+	let known = false;
+
+	try {
+		known = await electrumAddressApi.knowsTransaction(bitcoinjs.Transaction.fromHex(hex).getId());
+
+	} catch (err) {
+		// hex that is no transaction, the node refuses it below
 	}
 
 	try {
@@ -289,13 +432,21 @@ router.post("/tx", async (req, res) => {
 
 		res.json({success:true, txid:txid});
 
-		walletSends.record(req.ip, req.get("user-agent"), hex, txid, null);
+		walletSends.record(req.ip, req.get("user-agent"), hex, txid, null, known);
 
 	} catch (err) {
-		// a rejected transaction is the client's problem (fee too low, already spent...), not a server error
-		fail(res, 400, errorText(err));
+		if (nodeRefused(err)) {
+			// a rejected transaction is the client's problem (fee too low, already spent...), not a server error
+			fail(res, 400, errorText(err));
 
-		walletSends.record(req.ip, req.get("user-agent"), hex, null, errorText(err));
+			walletSends.record(req.ip, req.get("user-agent"), hex, null, errorText(err));
+
+		} else {
+			// note: lost connection, busy or no answer in time: the node may have it, client must not send other coins at once
+			fail(res, 503, "Explorer did not get an answer from the node, the transaction may have been sent: " + errorText(err));
+
+			walletSends.record(req.ip, req.get("user-agent"), hex, null, "Outcome unknown: " + errorText(err));
+		}
 	}
 });
 

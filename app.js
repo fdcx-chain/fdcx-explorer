@@ -209,7 +209,8 @@ if (process.env.BTCEXP_BASIC_AUTH_PASSWORD) {
 // The FearDC wallet calls (/api/wallet/, mounted after the rate limits) parse their own body, so a
 // broken one gets their JSON error, and use no browser session (see the session middleware below).
 const walletApiPath = config.baseUrl + "api/wallet/";
-const isWalletApiRequest = (req) => req.path.startsWith(walletApiPath);
+const walletApiPathLower = walletApiPath.toLowerCase();
+const isWalletApiRequest = (req) => req.path.toLowerCase().startsWith(walletApiPathLower); // note: express routes ignore letter case, so these checks do too
 
 const jsonBodyParser = bodyParser.json();
 const formBodyParser = bodyParser.urlencoded({ extended: false });
@@ -226,9 +227,9 @@ const sessionConfig = {
 	}
 };
 
-if (config.secureSite) {
-	expressApp.set('trust proxy', 1);
-}
+// client address comes from X-Forwarded-For only when the connection is from a proxy we trust, by default one on
+// this machine (Caddy); reached directly from outside, the header is ignored, so nobody can choose its own address
+expressApp.set('trust proxy', config.trustProxy);
 
 // Helpful reference for production: nginx HTTPS proxy:
 // https://gist.github.com/nikmartin/5902176
@@ -268,8 +269,8 @@ if (rateLimitWindowMinutes == -1) {
 	// Block Stats one request per 15 blocks), which get 15x the room. Matched on the path start only,
 	// so nothing in a query string can move a request from one limit to the other. Static files are
 	// served before this and do not count.
-	const dataPathPrefixes = ["api/", "internal-api/", "snippet/"].map(p => config.baseUrl + p);
-	const isDataRequest = (req) => dataPathPrefixes.some(p => req.path.startsWith(p));
+	const dataPathPrefixes = ["api/", "internal-api/", "snippet/"].map(p => (config.baseUrl + p).toLowerCase());
+	const isDataRequest = (req) => { const path = req.path.toLowerCase(); return dataPathPrefixes.some(p => path.startsWith(p)); };
 
 	const limitHandler = function (req, res, next) {
 		debugErrorLog(`Rate-limiting request: req=${JSON.stringify(utils.expressRequestToJson(req))}`);

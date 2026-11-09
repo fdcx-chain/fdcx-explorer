@@ -85,10 +85,30 @@ for (let i = 0; i < electrumServerUriStrings.length; i++) {
 
 const slowDeviceMode = (process.env.BTCEXP_SLOW_DEVICE_MODE.toLowerCase() == "true");
 
+// express "trust proxy": default loopback (proxy on this machine), a number is hops, true/false, else addresses or names
+function trustProxyOf(value) {
+	const text = String(value || "").trim();
+
+	if (text.length == 0) {
+		return "loopback";
+	}
+
+	if (/^[0-9]+$/.test(text)) {
+		return Number(text);
+	}
+
+	if ((text.toLowerCase() == "true") || (text.toLowerCase() == "false")) {
+		return (text.toLowerCase() == "true");
+	}
+
+	return text;
+}
+
 module.exports = {
 	host: process.env.BTCEXP_HOST || "127.0.0.1",
 	port: process.env.PORT || process.env.BTCEXP_PORT || 3002,
 	secureSite: process.env.BTCEXP_SECURE_SITE == "true",
+	trustProxy: trustProxyOf(process.env.BTCEXP_TRUST_PROXY),
 
 	baseUrl: baseUrl,
 	apiBaseUrl: apiDocs.baseUrl,
