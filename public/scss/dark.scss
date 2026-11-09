@@ -1,9 +1,11 @@
-$body-bg: #1a2433;
-$body-color: #f7fafa;
+// feardc.net dark palette: page, cards, lines, text, muted, accent
+$body-bg: #171c22;
+$body-color: #e5e9ef;
+$body-emphasis-color: $body-color;
 
-$main-bg: darken($body-bg, 4%);
+$main-bg: #0f1216;
 
-$text-muted: #b2bac2;
+$text-muted: #98a2b0;
 
 $dark: darken($body-bg, 8%);
 
@@ -12,28 +14,30 @@ $dark: darken($body-bg, 8%);
 );*/
 
 
-$blue: #0d6efd;
+$blue: #4c9eff;
+$green: #3fb950;
+$red: #f85149;
 $light: darken(#f8f9fa, 5%);
 $link-color: $blue;
-$card-highlight-color: #3d76cc;
+$card-highlight-color: $blue;
 
 $table-striped-bg-factor: 0.15;
 
 $bg-nav-link-hover: lighten($body-bg, 5%);
 
 
-$input-bg: lighten($body-bg, 15%);
-$input-border-color: darken($input-bg, 10%);
-$form-control-bg: lighten($body-bg, 15%);
-$input-disabled-bg: darken($form-control-bg, 20%);
+$input-bg: $body-bg;
+$input-border-color: #2a313b;
+$form-control-bg: $body-bg;
+$input-disabled-bg: $main-bg;
 
 
 
-$border-color: lighten($body-bg, 4%);
+$border-color: #2a313b;
 
 $card-border-color: $border-color;
 
-$link-hover-color:			#408cff;
+$link-hover-color:			lighten($blue, 8%);
 
 
 /*$table-striped-bg: lighten($body-bg, 2%);*/
@@ -116,9 +120,9 @@ $nav-tabs-border-color: $body-color;
 
 .alert-primary {
 	color: $body-color;
-	background-color: darken($primary, 35%);
-	border-color: darken($primary, 20%);
-	border-width: 2px;
+	background-color: $body-bg;
+	border-color: $border-color;
+	border-width: 1px;
 }
 
 .alert-danger {
@@ -165,14 +169,14 @@ $nav-tabs-border-color: $body-color;
 }
 
 
-$header-footer-bg: #112138;
+$header-footer-bg: $main-bg;
 
 .bg-header-footer {
 	background-color: $header-footer-bg !important;
 }
 
 .bg-header-footer-highlight {
-	background-color: lighten($header-footer-bg, 12%) !important;
+	background-color: $body-bg !important;
 }
 
 .bg-gradient-body-to-main {
@@ -190,7 +194,7 @@ $header-footer-bg: #112138;
 }
 
 .border-card-highlight-badge {
-	border-color: #183662 !important;
+	border-color: $border-color !important;
 }
 
 .border-dark {
@@ -208,13 +212,13 @@ $header-footer-bg: #112138;
 }
 
 .border-dotted {
-	border-bottom: dotted 1px #6688bc;
+	border-bottom: dotted 1px $text-muted;
 }
 
 code {
 	padding: 0px 3px;
 	border-radius: 3px;
-	color: #198754;
+	color: $green;
 }
 
 

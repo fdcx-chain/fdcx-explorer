@@ -275,13 +275,62 @@ pre {
 
 
 
+// header and footer of feardc.net: page background, thin line, blur under sticky header
+.site-header.bg-header-footer {
+	position: sticky;
+	top: 0;
+	z-index: 1030;
+	background-color: rgba($main-bg, 0.88) !important;
+	backdrop-filter: blur(8px);
+	-webkit-backdrop-filter: blur(8px);
+	border-bottom: 1px solid $border-color;
+
+	--#{$prefix}navbar-color: #{$text-muted};
+	--#{$prefix}navbar-hover-color: #{$body-color};
+	--#{$prefix}navbar-active-color: #{$body-color};
+	--#{$prefix}navbar-brand-color: #{$body-color};
+	--#{$prefix}navbar-brand-hover-color: #{$body-color};
+	--#{$prefix}navbar-toggler-border-color: #{$border-color};
+	--#{$prefix}navbar-toggler-icon-bg: #{escape-svg($navbar-light-toggler-icon-bg)};
+
+	.navbar-brand, .navbar-brand .fw-light {
+		font-weight: 800 !important;
+		letter-spacing: -0.3px;
+	}
+
+	.nav-link.bg-header-footer-highlight {
+		color: $body-color;
+		border: 1px solid $border-color;
+	}
+
+	.nav-link.bg-header-footer-highlight:hover {
+		border-color: $link-color;
+	}
+}
+
+.site-footer.bg-header-footer {
+	border-top: 1px solid $border-color;
+	color: $text-muted;
+
+	h6 {
+		color: $body-color;
+		font-weight: 700;
+	}
+}
+
 .footer-link {
-	color: #ddd;
-	text-decoration: underline;
+	color: $link-color;
+	text-decoration: none;
 }
 
 .footer-link:hover {
-	color: white;
+	color: $link-color;
+	text-decoration: underline;
+}
+
+// flat cards with soft shadow of feardc.net
+.card {
+	box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
 }
 
 .hljs-type, .hljs-string, .hljs-selector-id, .hljs-selector-class, .hljs-quote, .hljs-template-tag, .hljs-deletion {

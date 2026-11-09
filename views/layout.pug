@@ -34,7 +34,7 @@ html(lang="en")
 		link(rel="shortcut icon", href=assetUrl(`./img/network-${network}/favicon.ico`))
 		meta(name="apple-mobile-web-app-title", content="FearDC Explorer")
 		meta(name="application-name", content="FearDC Explorer")
-		meta(name="theme-color" content="#022e70")
+		meta(name="theme-color" content="#f4f5f7")
 
 		include includes/debug-overrides.pug
 
@@ -42,7 +42,7 @@ html(lang="en")
 			title Explorer
 
 	body.bg-header-footer
-		nav.navbar.navbar-expand-md.navbar-dark.bg-header-footer
+		nav.navbar.navbar-expand-md.bg-header-footer.site-header
 			.container
 				a.navbar-brand(href="./")
 					span
@@ -100,7 +100,7 @@ html(lang="en")
 
 							if (config.siteTools)
 								li.nav-item.dropdown.me-0.me-md-2.mt-2.mt-md-0.text-center.text-md-start
-									a.nav-link.rounded.bg-header-footer-highlight.text-white.dropdown-toggle(href="javascript:void(0)", role="button", data-bs-toggle="dropdown", aria-haspopup="true", aria-expanded="false")
+									a.nav-link.rounded.bg-header-footer-highlight.dropdown-toggle(href="javascript:void(0)", role="button", data-bs-toggle="dropdown", aria-haspopup="true", aria-expanded="false")
 										i.bi-tools.me-2.ms-1
 
 									div.dropdown-menu.dropdown-menu-end.shadow(aria-label="Tools Items")
@@ -118,7 +118,7 @@ html(lang="en")
 													span  #{item.name}
 
 							li.nav-item.dropdown.me-0.me-md-3.mt-2.mt-md-0.text-center.text-md-start
-								a.nav-link.rounded.bg-header-footer-highlight.text-white.dropdown-toggle(href="javascript:void(0)", id="navbarDropdown", role="button", data-bs-toggle="dropdown", aria-haspopup="true", aria-expanded="false") 
+								a.nav-link.rounded.bg-header-footer-highlight.dropdown-toggle(href="javascript:void(0)", id="navbarDropdown", role="button", data-bs-toggle="dropdown", aria-haspopup="true", aria-expanded="false") 
 									i.bi-gear.me-2.ms-1
 								
 								.dropdown-menu.dropdown-menu-end.shadow(aria-labelledby="navbarDropdown")
@@ -238,7 +238,7 @@ html(lang="en")
 
 				div(style="margin-bottom: 30px;")
 
-		footer.footer.border-top.border-primary.bg-header-footer.pt-3.pb-1.px-3.text-white(style="border-width: 5px !important;")
+		footer.footer.bg-header-footer.site-footer.pt-3.pb-1.px-3
 			.container
 				.row.mt-4.mb-6
 					.col-lg-4

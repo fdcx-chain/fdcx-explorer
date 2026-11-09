@@ -98,7 +98,7 @@ module.exports = {
 	displayDefaults: {
 		displayCurrency: (process.env.BTCEXP_DISPLAY_CURRENCY || "fdcx"),
 		localCurrency: (process.env.BTCEXP_LOCAL_CURRENCY || "usd"),
-		theme: (process.env.BTCEXP_UI_THEME || "dark"),
+		theme: (process.env.BTCEXP_UI_THEME || "light"),
 		timezone: (process.env.BTCEXP_UI_TIMEZONE || "local")
 	},
 
