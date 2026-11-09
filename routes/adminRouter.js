@@ -28,6 +28,7 @@ const statTracker = require("./../app/statTracker.js");
 const appStats = require("./../app/appStats.js");
 
 const adminOnly = require("./../app/adminAuth.js");
+const walletSends = require("./../app/walletSends.js");
 
 
 // the admin pages show server internals (memory, RPC + error stats, request log, OS stats)
@@ -85,6 +86,16 @@ router.get("/os-stats", function(req, res, next) {
 	
 
 	res.render("admin/os-stats");
+
+	next();
+});
+
+// sends of the FearDC wallet API with sender IP, memory only (app/walletSends.js)
+router.get("/transfers", function(req, res, next) {
+	res.locals.sends = walletSends.getAll();
+	res.locals.maxSends = walletSends.maxSends;
+
+	res.render("admin/transfers");
 
 	next();
 });

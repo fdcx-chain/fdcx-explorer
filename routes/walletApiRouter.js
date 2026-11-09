@@ -22,6 +22,7 @@ const utils = require('./../app/utils.js');
 const config = require("./../app/config.js");
 const coreApi = require("./../app/api/coreApi.js");
 const electrumAddressApi = require("./../app/api/electrumAddressApi.js");
+const walletSends = require("./../app/walletSends.js");
 
 // taproot (bech32m) addresses need the curve library to turn into scripts
 bitcoinjs.initEccLib(ecc);
@@ -240,9 +241,13 @@ router.post("/tx", async (req, res) => {
 
 		res.json({success:true, txid:txid});
 
+		walletSends.record(req.ip, req.get("user-agent"), hex, txid, null);
+
 	} catch (err) {
 		// a rejected transaction is the client's problem (fee too low, already spent...), not a server error
 		fail(res, 400, errorText(err));
+
+		walletSends.record(req.ip, req.get("user-agent"), hex, null, errorText(err));
 	}
 });
 

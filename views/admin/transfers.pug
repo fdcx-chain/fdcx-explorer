@@ -1,0 +1,66 @@
+extends ../layout
+
+include ./admin-mixins.pug
+
+block headContent
+	title Latest Transfers
+
+block content
+	+adminNav("Latest Transfers")
+
+	+pageTitle("Latest Transfers")
+
+	+contentSection
+		p.text-muted Sends of the FearDC wallet API, newest first, the last #{maxSends.toLocaleString()}. Kept in memory only, a restart clears them.
+
+		if (sends.length == 0)
+			p No sends since the last start.
+
+		else
+			.table-responsive
+				table.table.table-striped
+					thead
+						tr
+							th Time
+							th IP
+							th Client
+							th From
+							th To
+							th Result
+
+					tbody
+						each send in sends
+							tr
+								td.text-nowrap
+									| #{moment.utc(send.time).format("YYYY-MM-DD HH:mm:ss")}
+									small.text-muted.ms-1 UTC
+
+								td.font-monospace.text-break #{send.ip}
+
+								td.text-nowrap #{send.client}
+
+								td
+									if (send.from)
+										a.font-monospace.text-break(href=`./address/${send.from}`) #{send.from}
+										if (send.inputCount > 1)
+											small.text-muted.ms-1 (+#{send.inputCount - 1} inputs)
+									else if (send.inputCount > 0)
+										span.text-muted #{send.inputCount} inputs
+
+								td
+									each output in send.outputs
+										div
+											if (output.address)
+												a.font-monospace.text-break(href=`./address/${output.address}`) #{output.address}
+											else
+												span.text-muted (no address)
+											span.ms-2.text-nowrap #{output.value} #{coinConfig.ticker}
+
+									if (send.outputCount > send.outputs.length)
+										small.text-muted +#{send.outputCount - send.outputs.length} more outputs
+
+								td
+									if (send.ok)
+										a.font-monospace.text-break(href=`./tx/${send.txid}`) #{send.txid}
+									else
+										span.text-danger #{send.error}
