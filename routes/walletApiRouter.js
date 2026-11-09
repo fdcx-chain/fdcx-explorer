@@ -16,8 +16,11 @@ const crypto = require("crypto");
 const bitcoinjs = require('bitcoinjs-lib');
 const ecc = require('tiny-secp256k1');
 
+const Decimal = require("decimal.js");
+
 const utils = require('./../app/utils.js');
 const config = require("./../app/config.js");
+const coreApi = require("./../app/api/coreApi.js");
 const electrumAddressApi = require("./../app/api/electrumAddressApi.js");
 
 // taproot (bech32m) addresses need the curve library to turn into scripts
@@ -25,6 +28,8 @@ bitcoinjs.initEccLib(ecc);
 
 const maxAddresses = 50;         // addresses per request (each costs two Electrum calls)
 const maxTxHexLength = 100000;   // hex characters of a signed transaction (50 KB, a wallet payment is far smaller)
+const maxHistoryShown = 25;      // newest transactions in a history answer
+const maxHistoryRead = 200;      // newest transactions read to find which inputs spent coins of the address
 
 const userAgentRegex = /^FearDC\/[0-9]/;
 
@@ -131,6 +136,91 @@ router.get("/addresses/:addresses", async (req, res) => {
 
 	} catch (err) {
 		utils.logError("walletApi.addresses", err);
+
+		fail(res, 503, errorText(err));
+	}
+});
+
+// unconfirmed transactions (height 0 or -1) are the newest
+function historyOrder(item) {
+	return (item.height > 0) ? item.height : Number.MAX_SAFE_INTEGER;
+}
+
+// smallest units of an output value
+function toSats(value) {
+	return new Decimal(value).times(1e8).toNumber();
+}
+
+// newest transactions of one address with what it received and sent in each (smallest units), for the wallet history.
+// Inputs are matched against outputs of the address's own history, so no transaction is read twice; an input that
+// spends an output older than the read window is not counted.
+router.get("/history/:address", async (req, res) => {
+	const address = String(req.params.address);
+	const scripthash = scripthashOf(address);
+	if (!scripthash) {
+		fail(res, 400, "Invalid address");
+
+		return;
+	}
+
+	try {
+		const [history, chainInfo] = await Promise.all([
+			electrumAddressApi.getScripthashHistory(scripthash),
+			coreApi.getBlockchainInfo()
+		]);
+
+		const read = history.slice().sort((a, b) => historyOrder(b) - historyOrder(a)).slice(0, maxHistoryRead);
+		const txs = await coreApi.getRawTransactions(read.map(item => item.tx_hash));
+
+		const ownOutputs = new Map(); // "txid:n" -> smallest units paid to the address
+		const receivedByTxid = {};
+
+		txs.forEach(tx => {
+			if (!tx) {
+				return;
+			}
+
+			let received = 0;
+
+			tx.vout.forEach(vout => {
+				if (vout.scriptPubKey && utils.getVoutAddresses(vout).includes(address)) {
+					const sats = toSats(vout.value);
+
+					ownOutputs.set(`${tx.txid}:${vout.n}`, sats);
+					received += sats;
+				}
+			});
+
+			receivedByTxid[tx.txid] = received;
+		});
+
+		const shown = read.slice(0, maxHistoryShown).map((item, index) => {
+			const tx = txs[index];
+			let sent = 0;
+
+			if (tx) {
+				tx.vin.forEach(vin => {
+					const key = `${vin.txid}:${vin.vout}`;
+
+					if (ownOutputs.has(key)) {
+						sent += ownOutputs.get(key);
+					}
+				});
+			}
+
+			return {
+				txid: item.tx_hash,
+				height: (item.height > 0) ? item.height : 0,
+				time: tx ? (tx.blocktime || tx.time || 0) : 0,
+				received: receivedByTxid[item.tx_hash] || 0,
+				sent: sent
+			};
+		});
+
+		res.json({success:true, address:address, tip:chainInfo.blocks, txCount:history.length, txs:shown});
+
+	} catch (err) {
+		utils.logError("walletApi.history", err);
 
 		fail(res, 503, errorText(err));
 	}
