@@ -1,3 +1,10 @@
+##### v1.0.1
+###### 2026-11-09
+
+* Wallet API: own limit per visitor, short cache, time limit on Electrum
+* Latest Transfers: sent and failed sends apart, repeated sends counted
+* Client address only from a proxy on this machine (`BTCEXP_TRUST_PROXY`)
+
 ##### v1.0.0
 ###### 2026-11-08
 

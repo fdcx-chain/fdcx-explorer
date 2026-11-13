@@ -11,17 +11,35 @@ try {
 	debugLog("Failed loading event-loop-stats, skipping system monitor");
 }
 
+// cpu time and uptime of last sample, cpu is the average between two samples, first one since start
+let lastCpuMicros = 0;
+let lastUptime = 0;
+
+const sampleCpu = () => {
+	const usage = process.cpuUsage();
+	const cpuMicros = usage.user + usage.system;
+	const uptime = process.uptime();
+	const seconds = uptime - lastUptime;
+	const cpu = (seconds > 0) ? ((cpuMicros - lastCpuMicros) / 1e6 / seconds * 100) : 0;
+
+	lastCpuMicros = cpuMicros;
+	lastUptime = uptime;
+
+	return cpu;
+};
+
 const sampleSystemStats = () => {
+	statTracker.trackValue("process.cpu", sampleCpu()); // note: pidusage forgets its last reading after a minute, so its cpu between hourly samples is 0
+
 	pidusage(process.pid, (err, stat) => {
 		if (err) {
 			debugLog(err);
-			
+
 			return;
 		}
 
 		debugLog("pidusage: " + JSON.stringify(stat));
 
-		statTracker.trackValue("process.cpu", stat.cpu);
 		statTracker.trackValue("process.mem_mb", stat.memory / 1024 / 1024);
 		statTracker.trackValue("process.ctime", stat.ctime);
 		statTracker.trackValue("process.uptime_s", stat.elapsed / 1000);
