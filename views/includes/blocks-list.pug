@@ -198,14 +198,8 @@
 
 						td.text-end.d-none.d-lg-table-cell
 							if (block.totalFees)
-								- var currencyValue = new Decimal(block.totalFees);
-								- var currencyValueDecimals = 3;
-
-								if (userSettings.displayCurrency == "fdcx")
-									+valueDisplaySpecial(block.totalFees, 4)
-
-								else
-									+valueDisplay(block.totalFees)
+								//- note: whole fee down to one fearcent, like the block page shows it, small fees stay visible
+								+valueDisplay(block.totalFees)
 
 							else
 								span(title="This data is unavailable due to blockchain pruning", data-bs-toggle="tooltip")
