@@ -33,6 +33,7 @@ const maxTxHexLength = 100000;   // hex characters of a signed transaction (50 K
 const maxHistoryShown = 25;      // newest transactions in a history answer
 const maxHistoryRead = 200;      // newest transactions read to find which inputs spent coins of the address
 const maxInputLookups = 100;     // earlier transactions read for inputs of shown ones that spend older coins
+const coinbaseMaturity = 100;    // COINBASE_MATURITY of the node: a mined coin can be spent in a block this many blocks after its own
 
 const userAgentRegex = /^FearDC\/[0-9]/;
 
@@ -63,7 +64,7 @@ function requestCost(req) {
 	}
 
 	if (call == "utxos") {
-		return 2;
+		return 4; // note: young coins can need a block read each, blocks are cached
 	}
 
 	return 1;
@@ -179,7 +180,10 @@ router.use((req, res, next) => {
 // after the user-agent check, so others are refused before their body is read; 100 KB holds maxTxHexLength
 router.use(bodyParser.json({limit: "100kb"}));
 
-// unspent outputs of one address (to build a payment)
+// unspent outputs of one address (to build a payment). A mined coin younger than coinbaseMaturity blocks is
+// "immature" with "wait" blocks left, the node refuses a payment that spends it before. Only coins of the last
+// coinbaseMaturity blocks are checked: the mined one of a block is its first transaction, so one block read
+// per height tells it, at most coinbaseMaturity reads, cached.
 router.get("/utxos/:address", async (req, res) => {
 	const info = addressInfo(String(req.params.address));
 	if (!info) {
@@ -191,12 +195,35 @@ router.get("/utxos/:address", async (req, res) => {
 	const {address, scripthash} = info;
 
 	try {
-		const unspent = await electrumAddressApi.getScripthashUnspent(scripthash);
+		const [unspent, chainInfo] = await Promise.all([
+			electrumAddressApi.getScripthashUnspent(scripthash),
+			coreApi.getBlockchainInfo()
+		]);
+
+		const tip = chainInfo.blocks;
+
+		// note: spending block is the next one, tip + 1, it must be coinbaseMaturity blocks after the coin
+		const young = [...new Set(unspent.filter(u => u.height > 0 && tip + 1 - u.height < coinbaseMaturity).map(u => u.height))];
+		const blocks = await Promise.all(young.map(height => coreApi.getBlockByHeight(height)));
+		const minedAt = new Map(); // height -> txid of mined transaction of that block
+
+		young.forEach((height, index) => {
+			const block = blocks[index];
+
+			if (block && Array.isArray(block.tx) && block.tx.length > 0) {
+				minedAt.set(height, (typeof block.tx[0] === "string") ? block.tx[0] : block.tx[0].txid);
+			}
+		});
 
 		res.json({
 			success: true,
 			address: address,
-			utxos: unspent.map(u => ({txid:u.tx_hash, vout:u.tx_pos, value:u.value, height:u.height}))
+			tip: tip,
+			utxos: unspent.map(u => {
+				const immature = (minedAt.get(u.height) === u.tx_hash);
+
+				return {txid:u.tx_hash, vout:u.tx_pos, value:u.value, height:u.height, immature:immature, wait:immature ? (u.height + coinbaseMaturity - 1 - tip) : 0};
+			})
 		});
 
 	} catch (err) {
