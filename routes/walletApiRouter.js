@@ -35,6 +35,7 @@ const maxHistoryRead = 200;      // newest transactions read to find which input
 const maxInputLookups = 100;     // earlier transactions read for inputs of shown ones that spend older coins
 const coinbaseMaturity = 100;    // COINBASE_MATURITY of the node: a mined coin can be spent in a block this many blocks after its own
 const maxUtxos = 1000;           // coins in a utxos answer, largest first; a payment of FearDC takes at most 200
+const maxMemoBytes = 80;         // bytes of OP_RETURN data in a history answer
 
 const userAgentRegex = /^FearDC\/[0-9]/;
 
@@ -306,6 +307,47 @@ function otherOutputAddress(tx, address) {
 	return "";
 }
 
+// data of the first OP_RETURN output in hex, "" when there is none; a wallet puts a note of the payer there,
+// FearDC writes "feardc:" and a hash of hub name and nick, so the receiver can tell which user paid
+function memoOf(tx) {
+	for (const vout of tx.vout) {
+		const hex = (vout.scriptPubKey && typeof vout.scriptPubKey.hex === "string") ? vout.scriptPubKey.hex : "";
+
+		if (!hex.startsWith("6a")) {
+			continue;
+		}
+
+		const script = Buffer.from(hex, "hex");
+		let pos = 1;
+		let size = 0;
+
+		if (script.length < 2) {
+			return "";
+		}
+
+		const op = script[pos++];
+
+		if (op >= 0x01 && op <= 0x4b) {
+			size = op;
+		} else if (op == 0x4c && script.length > pos) {
+			size = script[pos++];
+		} else if (op == 0x4d && script.length > pos + 1) {
+			size = script.readUInt16LE(pos);
+			pos += 2;
+		} else {
+			return "";
+		}
+
+		if (pos + size > script.length) {
+			return "";
+		}
+
+		return script.subarray(pos, pos + Math.min(size, maxMemoBytes)).toString("hex");
+	}
+
+	return "";
+}
+
 // address that paid the first input: the address itself when it spent own coins, "coinbase" for a mined block
 async function firstInputAddress(tx, address, ownOutputs) {
 	if (!tx || tx.vin.length == 0) {
@@ -428,7 +470,8 @@ router.get("/history/:address", async (req, res) => {
 				received: receivedByTxid[item.tx_hash] || 0,
 				sent: sent,
 				from: "",
-				to: tx ? otherOutputAddress(tx, address) : ""
+				to: tx ? otherOutputAddress(tx, address) : "",
+				memo: tx ? memoOf(tx) : ""
 			};
 		});
 
