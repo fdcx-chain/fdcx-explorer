@@ -36,6 +36,7 @@ const maxInputLookups = 100;     // earlier transactions read for inputs of show
 const coinbaseMaturity = 100;    // COINBASE_MATURITY of the node: a mined coin can be spent in a block this many blocks after its own
 const maxUtxos = 1000;           // coins in a utxos answer, largest first; a payment of FearDC takes at most 200
 const maxMemoBytes = 80;         // bytes of OP_RETURN data in a history answer
+const maxPendingRead = 50;       // unconfirmed transactions of an address read to tell own payments from incoming ones
 
 const userAgentRegex = /^FearDC\/[0-9]/;
 
@@ -244,8 +245,38 @@ router.get("/utxos/:address", async (req, res) => {
 	}
 });
 
+// Smallest units that unconfirmed payments of others bring to the address. "unconfirmed" of Electrum is one net
+// value of own payments going out and payments of others coming in, a wallet needs them apart. A payment is own
+// when its first input is a coin of the address: a wallet signs all inputs of a payment with one key.
+async function incomingOf(history, address) {
+	const pending = history.filter(item => !(item.height > 0)).slice(0, maxPendingRead);
+	let incoming = 0;
+
+	await Promise.all(pending.map(async item => {
+		try {
+			const tx = await coreApi.getRawTransaction(item.tx_hash);
+
+			if (!tx || (await firstInputAddress(tx, address, new Map())) == address) {
+				return;
+			}
+
+			tx.vout.forEach(vout => {
+				if (vout.scriptPubKey && utils.getVoutAddresses(vout).includes(address)) {
+					incoming += toSats(vout.value);
+				}
+			});
+
+		} catch (err) {
+			// transaction left the mempool meanwhile, it brings nothing
+		}
+	}));
+
+	return incoming;
+}
+
 // balance and transaction count of several addresses at once (for polling: a change means "fetch details"),
-// "immature" is the part of confirmed that comes from mining and can not be spent yet
+// "immature" is the part of confirmed that comes from mining and can not be spent yet, "incoming" the part of
+// unconfirmed that payments of others bring (the rest is own payments going out)
 router.get("/addresses/:addresses", async (req, res) => {
 	const addresses = [...new Set(String(req.params.addresses).split(",").filter(a => a.length > 0))];
 	if (addresses.length == 0 || addresses.length > maxAddresses) {
@@ -269,10 +300,10 @@ router.get("/addresses/:addresses", async (req, res) => {
 				electrumAddressApi.getScripthashUnspent(info.scripthash)
 			]);
 
-			const minedAt = await youngMined(unspent, tip);
+			const [minedAt, incoming] = await Promise.all([youngMined(unspent, tip), incomingOf(history, info.address)]);
 			const immature = unspent.filter(u => minedAt.get(u.height) === u.tx_hash).reduce((sum, u) => sum + u.value, 0);
 
-			return {address:info.address, confirmed:balance.confirmed, unconfirmed:balance.unconfirmed, immature:immature, txCount:history.length};
+			return {address:info.address, confirmed:balance.confirmed, unconfirmed:balance.unconfirmed, incoming:incoming, immature:immature, txCount:history.length};
 		}));
 
 		res.json({success:true, addresses:results});
