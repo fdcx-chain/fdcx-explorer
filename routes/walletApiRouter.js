@@ -34,6 +34,7 @@ const maxHistoryShown = 25;      // newest transactions in a history answer
 const maxHistoryRead = 200;      // newest transactions read to find which inputs spent coins of the address
 const maxInputLookups = 100;     // earlier transactions read for inputs of shown ones that spend older coins
 const coinbaseMaturity = 100;    // COINBASE_MATURITY of the node: a mined coin can be spent in a block this many blocks after its own
+const maxUtxos = 1000;           // coins in a utxos answer, largest first; a payment of FearDC takes at most 200
 
 const userAgentRegex = /^FearDC\/[0-9]/;
 
@@ -201,7 +202,8 @@ async function youngMined(unspent, tip) {
 	return minedAt;
 }
 
-// unspent outputs of one address (to build a payment), immature ones with "wait" blocks left
+// unspent outputs of one address (to build a payment), immature ones with "wait" blocks left; confirmed ones first,
+// then the largest, at most maxUtxos of them (anyone can send many tiny coins to an address), "count" is all of them
 router.get("/utxos/:address", async (req, res) => {
 	const info = addressInfo(String(req.params.address));
 	if (!info) {
@@ -213,11 +215,12 @@ router.get("/utxos/:address", async (req, res) => {
 	const {address, scripthash} = info;
 
 	try {
-		const [unspent, chainInfo] = await Promise.all([
+		const [all, chainInfo] = await Promise.all([
 			electrumAddressApi.getScripthashUnspent(scripthash),
 			coreApi.getBlockchainInfo()
 		]);
 
+		const unspent = all.slice().sort((a, b) => (Number(b.height > 0) - Number(a.height > 0)) || (b.value - a.value)).slice(0, maxUtxos);
 		const tip = chainInfo.blocks;
 		const minedAt = await youngMined(unspent, tip);
 
@@ -225,6 +228,7 @@ router.get("/utxos/:address", async (req, res) => {
 			success: true,
 			address: address,
 			tip: tip,
+			count: all.length,
 			utxos: unspent.map(u => {
 				const immature = (minedAt.get(u.height) === u.tx_hash);
 
