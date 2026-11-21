@@ -516,8 +516,14 @@ function logStats(cmd, dt, success) {
 	}
 }
 
+// a server is connected now; persistence of the client reconnects only after a first connect, so startup keeps trying until this is true
+function hasConnection() {
+	return electrumClients.length > 0;
+}
+
 module.exports = {
 	connectToServers: connectToServers,
+	hasConnection: hasConnection,
 	getAddressDetails: getAddressDetails,
 	lookupTxBlockHash: lookupTxBlockHash,
 	getScripthashUnspent: getScripthashUnspent,

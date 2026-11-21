@@ -534,6 +534,26 @@ function tipFail(res, status, text) {
 	res.status(status).type("text/plain").send(text);
 }
 
+// one transaction as the node answers it: rpc layer of the explorer hands on null for any error of the node, the tip check
+// must tell "no such transaction" (code -5, the hub ends its check) from "try again" (node busy, warming up, no connection)
+async function nodeTransaction(txid) {
+	if (!global.rpcConnected || !global.rpcClient) {
+		return {retry:"No RPC connection"};
+	}
+
+	const answer = await global.rpcClient.request("getrawtransaction", [txid, 1]);
+
+	if (answer && answer.error) {
+		return (answer.error.code === -5) ? {missing:true} : {retry:String(answer.error.message || "Node error").substring(0, 200)};
+	}
+
+	if (!answer || !answer.result || !Array.isArray(answer.result.vout)) {
+		return {retry:"Empty answer of node"};
+	}
+
+	return {tx:answer.result};
+}
+
 router.get("/tip/:address/:txid", async (req, res) => {
 	const info = addressInfo(String(req.params.address));
 	const txid = String(req.params.txid);
@@ -550,31 +570,32 @@ router.get("/tip/:address/:txid", async (req, res) => {
 		return;
 	}
 
-	let tx = null;
+	let found = null;
 
 	try {
-		tx = await coreApi.getRawTransaction(txid);
+		found = await nodeTransaction(txid);
 
 	} catch (err) {
-		// note: node answers -5 for a transaction it does not know, in a block or in mempool
-		if ((err && err.code === -5) || /No such mempool or blockchain transaction/i.test(errorText(err))) {
-			tipFail(res, 404, "Transaction not found");
+		utils.logError("walletApi.tip", err);
 
-		} else {
-			utils.logError("walletApi.tip", err);
-
-			tipFail(res, 503, errorText(err));
-		}
+		tipFail(res, 503, errorText(err));
 
 		return;
 	}
 
-	if (!tx || !Array.isArray(tx.vout)) {
+	if (found.missing) { // note: node knows it neither in a block nor in mempool
 		tipFail(res, 404, "Transaction not found");
 
 		return;
 	}
 
+	if (found.retry) {
+		tipFail(res, 503, found.retry);
+
+		return;
+	}
+
+	const tx = found.tx;
 	let paid = 0;
 
 	// note: a payment of the address itself brings it nothing, its own coins and change only come back; same rule as incomingOf,
@@ -583,21 +604,26 @@ router.get("/tip/:address/:txid", async (req, res) => {
 	const first = Array.isArray(tx.vin) ? tx.vin[0] : null;
 
 	if (first && !first.coinbase) {
-		let prevTx = null;
+		let prev = null;
 
 		try {
-			prevTx = await coreApi.getRawTransaction(first.txid);
+			prev = await nodeTransaction(first.txid);
 
 		} catch (err) {
-			// note: unknown payer is no answer, hub asks again; it must never count an own payment as one of somebody else
-			utils.logError("walletApi.tip.input", err);
+			prev = {retry:errorText(err)};
+		}
+
+		// note: unknown payer is no answer, hub asks again; it must never count an own payment as one of somebody else
+		if (!prev.tx) {
+			utils.logError("walletApi.tip.input", prev.retry || "Earlier transaction not found");
 
 			tipFail(res, 503, "Earlier transaction can not be read");
 
 			return;
 		}
 
-		const prevOut = (prevTx && Array.isArray(prevTx.vout)) ? prevTx.vout[first.vout] : null;
+		const prevTx = prev.tx;
+		const prevOut = prevTx.vout[first.vout];
 		own = !!prevOut && prevOut.scriptPubKey && utils.getVoutAddresses(prevOut).includes(info.address);
 	}
 
