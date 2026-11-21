@@ -1,13 +1,14 @@
 "use strict";
 
 // Wallet calls for the FearDC light wallet, under /api/wallet/. They answer only the FearDC user agent
-// ("FearDC/<version>"), anything else gets 403: a filter that keeps browsers, bots and other wallets off,
-// not a lock (a user agent can be copied). The real limits are the API rate limit, the bounded input
-// below, and the node checking every transaction sent.
+// ("FearDC/<version>"), and the tip check also Verlihub ("... Verlihub/<version> ..."), anything else gets 403:
+// a filter that keeps browsers, bots and other wallets off, not a lock (a user agent can be copied). The real
+// limits are the API rate limit, the bounded input below, and the node checking every transaction sent.
 //
 // Mounted in app.js before the session and CSRF middleware: these requests carry no browser session, so
 // they create none and need no CSRF token. app.js skips its body parsers here, the router parses its own
-// body, so a broken or oversized one gets a JSON error too. Every answer is JSON.
+// body, so a broken or oversized one gets a JSON error too. Every answer is JSON, except the tip check: a hub
+// reads its one plain line without a JSON parser.
 
 const express = require('express');
 const bodyParser = require('body-parser');
@@ -39,6 +40,8 @@ const maxMemoBytes = 80;         // bytes of OP_RETURN data in a history answer
 const maxPendingRead = 50;       // unconfirmed transactions of an address read to tell own payments from incoming ones
 
 const userAgentRegex = /^FearDC\/[0-9]/;
+const hubAgentRegex = /\(compatible; Verlihub\/[0-9]/; // note: hub sends "Mozilla/5.0 (compatible; Verlihub/<version>; ...)"
+const tipPathRegex = /^\/tip\//i;
 
 // Cost limit: the general data limit counts requests, but one request here can make 100 Electrum calls.
 // Each visitor (IPv6 per /56, like the other limits) has this much per rate limit window; a FearDC that polls
@@ -125,7 +128,10 @@ function nodeRefused(err) {
 
 
 router.use((req, res, next) => {
-	if (!userAgentRegex.test(req.get("user-agent") || "")) {
+	const agent = req.get("user-agent") || "";
+
+	// note: hubs check tips of their users, only that call is theirs
+	if (!userAgentRegex.test(agent) && !(tipPathRegex.test(req.path) && hubAgentRegex.test(agent))) {
 		fail(res, 403, "Forbidden");
 
 		return;
@@ -518,6 +524,69 @@ router.get("/history/:address", async (req, res) => {
 
 		fail(res, 503, errorText(err));
 	}
+});
+
+// Tip check of a hub: what one transaction paid to one address, as one plain line
+// "<confirmations> <smallest units paid to the address> <block time> <memo hex or ->", block time 0 while unconfirmed;
+// errors are a short plain text with status 400 (bad input), 404 (no such transaction) or 503 (try again later)
+function tipFail(res, status, text) {
+	res.status(status).type("text/plain").send(text);
+}
+
+router.get("/tip/:address/:txid", async (req, res) => {
+	const info = addressInfo(String(req.params.address));
+	const txid = String(req.params.txid);
+
+	if (!info) {
+		tipFail(res, 400, "Invalid address");
+
+		return;
+	}
+
+	if (!/^[0-9a-f]{64}$/.test(txid)) {
+		tipFail(res, 400, "Invalid transaction id");
+
+		return;
+	}
+
+	let tx = null;
+
+	try {
+		tx = await coreApi.getRawTransaction(txid);
+
+	} catch (err) {
+		// note: node answers -5 for a transaction it does not know, in a block or in mempool
+		if ((err && err.code === -5) || /No such mempool or blockchain transaction/i.test(errorText(err))) {
+			tipFail(res, 404, "Transaction not found");
+
+		} else {
+			utils.logError("walletApi.tip", err);
+
+			tipFail(res, 503, errorText(err));
+		}
+
+		return;
+	}
+
+	if (!tx || !Array.isArray(tx.vout)) {
+		tipFail(res, 404, "Transaction not found");
+
+		return;
+	}
+
+	let paid = 0;
+
+	tx.vout.forEach(vout => {
+		if (vout.scriptPubKey && utils.getVoutAddresses(vout).includes(info.address)) {
+			paid += toSats(vout.value);
+		}
+	});
+
+	const confirmations = (tx.confirmations > 0) ? Math.floor(tx.confirmations) : 0;
+	const time = (confirmations > 0) ? Math.floor(tx.blocktime || tx.time || 0) : 0;
+	const memo = memoOf(tx) || "-";
+
+	res.type("text/plain").send(`${confirmations} ${Math.round(paid)} ${time} ${memo}`);
 });
 
 // send a signed transaction: body {"hex": "..."}; the node checks it and answers with its txid or the reason
