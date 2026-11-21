@@ -1,3 +1,8 @@
+##### v1.1.0
+###### 2026-11-21
+
+* Tip check for hubs in the wallet API, Verlihub announces tips to its address with it
+
 ##### v1.0.1
 ###### 2026-11-09
 

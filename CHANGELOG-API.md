@@ -1,5 +1,10 @@
 This changelog tracks changes to the public API available at `/api`. It is kept separate from the app changelog, so the API can follow semantic versioning on its own.
 
+##### v1.1.0
+###### 2026-11-21
+
+* Tip check for hubs `/api/wallet/tip/<address>/<txid>`: confirmations, amount paid to the address, block time and memo of one transaction as one plain text line, also for the Verlihub user agent; a payment of the address itself pays it 0
+
 ##### v1.0.1
 ###### 2026-11-09
 

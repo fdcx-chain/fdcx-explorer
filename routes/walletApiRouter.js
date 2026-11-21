@@ -527,7 +527,8 @@ router.get("/history/:address", async (req, res) => {
 });
 
 // Tip check of a hub: what one transaction paid to one address, as one plain line
-// "<confirmations> <smallest units paid to the address> <block time> <memo hex or ->", block time 0 while unconfirmed;
+// "<confirmations> <smallest units paid to the address> <block time> <memo hex or ->", block time 0 while unconfirmed,
+// paid 0 when the address paid itself;
 // errors are a short plain text with status 400 (bad input), 404 (no such transaction) or 503 (try again later)
 function tipFail(res, status, text) {
 	res.status(status).type("text/plain").send(text);
@@ -576,11 +577,37 @@ router.get("/tip/:address/:txid", async (req, res) => {
 
 	let paid = 0;
 
-	tx.vout.forEach(vout => {
-		if (vout.scriptPubKey && utils.getVoutAddresses(vout).includes(info.address)) {
-			paid += toSats(vout.value);
+	// note: a payment of the address itself brings it nothing, its own coins and change only come back; same rule as incomingOf,
+	// a wallet signs all inputs of a payment with one key, so the first input tells who paid
+	let own = false;
+	const first = Array.isArray(tx.vin) ? tx.vin[0] : null;
+
+	if (first && !first.coinbase) {
+		let prevTx = null;
+
+		try {
+			prevTx = await coreApi.getRawTransaction(first.txid);
+
+		} catch (err) {
+			// note: unknown payer is no answer, hub asks again; it must never count an own payment as one of somebody else
+			utils.logError("walletApi.tip.input", err);
+
+			tipFail(res, 503, "Earlier transaction can not be read");
+
+			return;
 		}
-	});
+
+		const prevOut = (prevTx && Array.isArray(prevTx.vout)) ? prevTx.vout[first.vout] : null;
+		own = !!prevOut && prevOut.scriptPubKey && utils.getVoutAddresses(prevOut).includes(info.address);
+	}
+
+	if (!own) {
+		tx.vout.forEach(vout => {
+			if (vout.scriptPubKey && utils.getVoutAddresses(vout).includes(info.address)) {
+				paid += toSats(vout.value);
+			}
+		});
+	}
 
 	const confirmations = (tx.confirmations > 0) ? Math.floor(tx.confirmations) : 0;
 	const time = (confirmations > 0) ? Math.floor(tx.blocktime || tx.time || 0) : 0;
