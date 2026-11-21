@@ -1015,29 +1015,10 @@ expressApp.continueStartup = function() {
 
 		if (config.addressApi == "electrum" || config.addressApi == "electrumx") {
 			if (config.electrumServers && config.electrumServers.length > 0) {
-				// note: Electrum server can start later than the explorer (after a reboot it waits for its node), the client
-				// itself reconnects only after a first connect, so startup tries again every 30 s until a server answers
-				const connectElectrum = function() {
-					electrumAddressApi.connectToServers().then(function() {
-						global.electrumAddressApi = electrumAddressApi;
-
-					}).catch(function(err) {
-						utils.logError("31207ugf4e0fed", err, {electrumServers:config.electrumServers});
-
-						if (electrumAddressApi.hasConnection()) {
-							global.electrumAddressApi = electrumAddressApi; // note: another server answered, its client keeps the connection
-
-						} else {
-							setTimeout(function() {
-								if (!electrumAddressApi.hasConnection()) { // note: a client of the failed try may have connected meanwhile
-									connectElectrum();
-								}
-							}, 30000);
-						}
-					});
-				};
-
-				connectElectrum();
+				// note: each server keeps trying until it answers (electrumAddressApi.connectUntilUp), this never fails
+				electrumAddressApi.connectToServers().then(function() {
+					global.electrumAddressApi = electrumAddressApi;
+				});
 			} else {
 				utils.logError("327hs0gde", "You must set the 'BTCEXP_ELECTRUM_SERVERS' environment variable when BTCEXP_ADDRESS_API=electrum.");
 			}

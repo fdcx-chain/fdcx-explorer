@@ -31,23 +31,27 @@ global.electrumStats = {
 const noConnectionsErrorText = "No Electrum connection available. This could mean that the connection was lost or that the Electrum server is processing transactions and therefore not accepting requests. This tool will try to reconnect. If you manage your own Electrum server you may want to check your server's logs.";
 
 
+const firstAnswerTime = 20000; // first connect of a client: time for the server's answer
+const firstRetryTime = 30000; // first connect failed: wait before a new client tries
+
+// resolves when every server is connected once, never rejects: each server keeps trying on its own
 function connectToServers() {
-	return new Promise(function(resolve, reject) {
-		var promises = [];
+	return Promise.all(config.electrumServers.map(function(server) {
+		return connectUntilUp(server.host, server.port, server.protocol);
+	}));
+}
 
-		for (let i = 0; i < config.electrumServers.length; i++) {
-			var { host, port, protocol } = config.electrumServers[i];
+// note: Electrum server can start later than the explorer, or accept and not answer while it waits for its node;
+// until a first connect each try is a new client, after it the client itself reconnects
+function connectUntilUp(host, port, protocol) {
+	return connectToServer(host, port, protocol).catch(function(err) {
+		utils.logError("31207ugf4e0fed", err, {host:host, port:port, protocol:protocol});
 
-			promises.push(connectToServer(host, port, protocol));
-		}
+		return new Promise(function(resolve) {
+			setTimeout(resolve, firstRetryTime);
 
-		Promise.all(promises).then(function() {
-			resolve();
-
-		}).catch(function(err) {
-			utils.logError("120387rygxx231gwe40", err);
-
-			reject(err);
+		}).then(function() {
+			return connectUntilUp(host, port, protocol);
 		});
 	});
 }
@@ -58,9 +62,36 @@ function connectToServer(host, port, protocol) {
 		var defaultProtocol = port === 50001 ? 'tcp' : 'tls';
 
 		var electrumConfig = { client:"fdcx-explorer", version:"1.4" };
-		var electrumPersistencePolicy = { retryPeriod: 10000, maxRetry: 1000, callback: null };
+		var electrumPersistencePolicy = { retryPeriod: 10000, maxRetry: Infinity, callback: null }; // note: reconnects after a first connect without end
+		var electrumClient = null;
+		var answered = false;
+		var stopped = false;
+		var firstTimer = null;
+
+		// first connect failed or got no answer: this client stops for good, connectUntilUp tries with a new one
+		var stopFirst = function(err) {
+			if (answered || stopped) {
+				return;
+			}
+
+			stopped = true;
+			clearTimeout(firstTimer);
+			electrumPersistencePolicy.maxRetry = 0; // note: reconnect the client planned when its socket closed does nothing now
+			electrumClient.close();
+
+			reject(err);
+		};
 
 		var onConnect = function(client, versionInfo) {
+			if (stopped) {
+				return;
+			}
+
+			if (!answered) {
+				answered = true;
+				clearTimeout(firstTimer);
+			}
+
 			debugLog(`Connected to Electrum Server @ ${host}:${port} (${JSON.stringify(versionInfo)})`);
 
 			global.electrumStats.base.connect.count++;
@@ -72,7 +103,9 @@ function connectToServer(host, port, protocol) {
 
 			statTracker.trackEvent("electrum.connected");
 
-			electrumClients.push(client);
+			if (electrumClients.indexOf(client) < 0) {
+				electrumClients.push(client);
+			}
 
 			resolve();
 		};
@@ -122,15 +155,20 @@ function connectToServer(host, port, protocol) {
 			onLog: onLog
 		};
 
-		var electrumClient = new ElectrumClient(port, host, protocol || defaultProtocol, null, electrumCallbacks);
-		
+		electrumClient = new ElectrumClient(port, host, protocol || defaultProtocol, null, electrumCallbacks);
+
+		// note: socket has a time limit only until it connects, the first answer has none of its own
+		firstTimer = setTimeout(function() {
+			stopFirst(new Error(`No answer from Electrum Server @ ${host}:${port} in ${firstAnswerTime / 1000} s`));
+		}, firstAnswerTime);
+
 		electrumClient.initElectrum(electrumConfig, electrumPersistencePolicy).then(function() {
 			// success handled by onConnect callback
 
 		}).catch(function(err) {
 			debugLog(`Error connecting to Electrum Server @ ${host}:${port}`);
 
-			reject(err);
+			stopFirst(err);
 		});
 	});
 }
@@ -516,14 +554,8 @@ function logStats(cmd, dt, success) {
 	}
 }
 
-// a server is connected now; persistence of the client reconnects only after a first connect, so startup keeps trying until this is true
-function hasConnection() {
-	return electrumClients.length > 0;
-}
-
 module.exports = {
 	connectToServers: connectToServers,
-	hasConnection: hasConnection,
 	getAddressDetails: getAddressDetails,
 	lookupTxBlockHash: lookupTxBlockHash,
 	getScripthashUnspent: getScripthashUnspent,
