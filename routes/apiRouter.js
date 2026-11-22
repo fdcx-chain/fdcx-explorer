@@ -282,7 +282,7 @@ router.get("/blockchain/next-halving", asyncHandler(async (req, res, next) => {
 		promises.push(utils.timePromise("homepage.getBlockHeaderByHeight", async () => {
 			let h = coinConfig.difficultyAdjustmentBlockCount * res.locals.difficultyPeriod;
 			// period 0 is measured from block 1: the genesis timestamp can be far older than the chain
-			// (FDCX testnet keeps Bitcoin's 2011 genesis time), which would skew the pace for the whole period
+			// (mining starts after the genesis was made), which would skew the pace for the whole period
 			if (h == 0 && getblockchaininfo.blocks >= 1) {
 				h = 1;
 			}
@@ -716,7 +716,7 @@ router.get("/mining/diff-adj-estimate", asyncHandler(async (req, res, next) => {
 	promises.push(utils.timePromise("api.diff-adj-est.getBlockHeaderByHeight2", async () => {
 		let h = coinConfig.difficultyAdjustmentBlockCount * difficultyPeriod;
 		// period 0 is measured from block 1: the genesis timestamp can be far older than the chain
-		// (FDCX testnet keeps Bitcoin's 2011 genesis time), which would skew the pace for the whole period
+		// (mining starts after the genesis was made), which would skew the pace for the whole period
 		if (h == 0 && getblockchaininfo.blocks >= 1) {
 			h = 1;
 		}

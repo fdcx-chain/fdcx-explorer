@@ -26,7 +26,7 @@ const GENESIS_OUTPUT_ASM = "04678afdb0fe5548271967f1a67130b7105cd6a828e03909a679
 // NOTE: "main" is still Bitcoin's placeholder genesis - the FDCX mainnet genesis is mined LAST (M4).
 const GENESIS = {
 	main:    { hash:"000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f", time:1231006505 },
-	test:    { hash:"70ddbdff26bdfa3aaf080afd3e077810cb42a0de5d83f382d629a5f369d944ba", time:1296688602 },
+	test:    { hash:"bcaff5c768de17bbe84be0559143324eff609268519dca3e0bf934b870006583", time:1795336056 },
 	regtest: { hash:"31c66469e9ff657e736aeedfeaf172e98625bb70112e399cb72853b2f7dd4b46", time:1296688602 },
 	signet:  { hash:"00000008819873e925422c1ff0f99f7cc9bbb232af63a077a480a3633bee1ef6", time:1598918400 },
 };
@@ -142,7 +142,7 @@ module.exports = {
 	difficultyAdjustmentBlockCount: 20160,   // nPowTargetTimespan(2wk) / nPowTargetSpacing(60s)
 	// compact bits of powLimit (chainparams.cpp), the lowest difficulty; it can not adjust below it
 	powLimitBitsByNetwork: {
-		"main": "1d00ffff",
+		"main": "1e00ffff",
 		"test": "2000ffff",
 		"regtest": "207fffff",
 		"signet": "1e0377ae"
