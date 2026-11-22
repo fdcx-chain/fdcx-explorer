@@ -28,8 +28,7 @@
 	"license": "MIT",
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/RoLex/fdcx-chain.git",
-		"directory": "src/fdcx-explorer"
+		"url": "git+https://github.com/fdcx-chain/fdcx-explorer.git"
 	},
 	"dependencies": {
 		"@janoside/app-utils": "github:janoside/app-utils#ba4c23d3f",

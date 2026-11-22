@@ -407,7 +407,7 @@ function loadMiningPoolConfigs() {
 
 async function getSourcecodeProjectMetadata() {
 	var options = {
-		url: "https://api.github.com/repos/RoLex/fdcx-chain",
+		url: "https://api.github.com/repos/fdcx-chain/fdcx-explorer",
 		headers: {
 			'User-Agent': 'request'
 		}

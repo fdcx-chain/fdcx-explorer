@@ -255,15 +255,15 @@ html(lang="en")
 							.ms-2
 								a.footer-link(href="https://feardc.net") feardc.net
 								br
-								a.footer-link(href="https://github.com/RoLex/fdcx-chain") github.com/RoLex/fdcx-chain
+								a.footer-link(href="https://github.com/fdcx-chain") github.com/fdcx-chain
 
 								if (global.sourcecodeProjectMetadata)
 									div.mt-2
-										a.btn.btn-primary.btn-sm.me-3.mb-1.text-decoration-none(href="https://github.com/RoLex/fdcx-chain")
+										a.btn.btn-primary.btn-sm.me-3.mb-1.text-decoration-none(href="https://github.com/fdcx-chain/fdcx-explorer")
 											i.bi-star-fill.text-warning.me-2
 											span.badge.bg-white.text-dark #{global.sourcecodeProjectMetadata.stargazers_count}
 
-										a.btn.btn-primary.btn-sm.me-3.mb-1.text-decoration-none(href="https://github.com/RoLex/fdcx-chain/fork")
+										a.btn.btn-primary.btn-sm.me-3.mb-1.text-decoration-none(href="https://github.com/fdcx-chain/fdcx-explorer/fork")
 											i.bi-bezier2.me-2
 											span.badge.bg-white.text-dark #{global.sourcecodeProjectMetadata.forks_count}
 
@@ -276,7 +276,7 @@ html(lang="en")
 								if (sourcecodeVersion)
 									br
 									span commit: 
-										a.footer-link(href=`https://github.com/RoLex/fdcx-chain/commit/${sourcecodeVersion}`) #{sourcecodeVersion}
+										a.footer-link(href=`https://github.com/fdcx-chain/fdcx-explorer/commit/${sourcecodeVersion}`) #{sourcecodeVersion}
 
 								br
 								span released: #{sourcecodeDate}

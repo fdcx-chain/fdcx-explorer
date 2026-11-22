@@ -35,7 +35,8 @@ Default RPC ports: **mainnet `3328`**, **testnet `13328`**.
 ## 3. Install
 
 ```bash
-cd src/fdcx-explorer
+git clone https://github.com/fdcx-chain/fdcx-explorer.git
+cd fdcx-explorer
 npm install
 ```
 
