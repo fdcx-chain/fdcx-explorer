@@ -14,35 +14,60 @@ const Decimal8 = Decimal.clone({ precision:8, rounding:8 });
 
 const EMISSION_END = 52116287;   // last block that pays 64 FDCX (52,116,287 * 64 = 3,335,442,368)
 
-// FDCX genesis coinbase is byte-identical to Bitcoin's (unchanged pszTimestamp + output pubkey), so
-// its txid == the merkle root 4a5e1e... on every network; only the block hash + time differ per net.
+// FDCX testnet, regtest and signet genesis coinbase is byte-identical to Bitcoin's (unchanged pszTimestamp + output pubkey),
+// so its txid == the merkle root 4a5e1e... there; only the block hash + time differ per net. Mainnet has its own, GENESIS_MAIN.
 const GENESIS_COINBASE_TXID = "4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b";
 const GENESIS_COINBASE_HEX = "01000000010000000000000000000000000000000000000000000000000000000000000000ffffffff4d04ffff001d0104455468652054696d65732030332f4a616e2f32303039204368616e63656c6c6f72206f6e206272696e6b206f66207365636f6e64206261696c6f757420666f722062616e6b73ffffffff0100f2052a01000000434104678afdb0fe5548271967f1a67130b7105cd6a828e03909a67962e0ea1f61deb649f6bc3f4cef38c4f35504e51ec112de5c384df7ba0b8d578a4c702b6bf11d5fac00000000";
 const GENESIS_COINBASE_SCRIPTSIG = "04ffff001d0104455468652054696d65732030332f4a616e2f32303039204368616e63656c6c6f72206f6e206272696e6b206f66207365636f6e64206261696c6f757420666f722062616e6b73";
 const GENESIS_OUTPUT_HEX = "4104678afdb0fe5548271967f1a67130b7105cd6a828e03909a67962e0ea1f61deb649f6bc3f4cef38c4f35504e51ec112de5c384df7ba0b8d578a4c702b6bf11d5fac";
 const GENESIS_OUTPUT_ASM = "04678afdb0fe5548271967f1a67130b7105cd6a828e03909a67962e0ea1f61deb649f6bc3f4cef38c4f35504e51ec112de5c384df7ba0b8d578a4c702b6bf11d5f OP_CHECKSIG";
 
+// mainnet genesis with its coinbase. Bitcoin's genesis until Day D; then the private tool fdcx-genesis prints this
+// whole block for the mined FDCX genesis (headline coinbase, one OP_RETURN output with 0 FDCX), it replaces the block as it is.
+const GENESIS_MAIN = {
+	hash: "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f", time: 1231006505,
+	txid: GENESIS_COINBASE_TXID,
+	hex: GENESIS_COINBASE_HEX,
+	scriptSig: GENESIS_COINBASE_SCRIPTSIG,
+	size: 204, weight: 816, // no witness: vsize = size
+	value: 50, outputHex: GENESIS_OUTPUT_HEX, outputAsm: GENESIS_OUTPUT_ASM, outputType: "pubkey",
+	text: "The Times 03/Jan/2009 Chancellor on brink of second bailout for banks",
+};
+
+// genesis coinbase of the other networks (Bitcoin's, see above)
+const GENESIS_OTHER = {
+	txid: GENESIS_COINBASE_TXID, hex: GENESIS_COINBASE_HEX, scriptSig: GENESIS_COINBASE_SCRIPTSIG,
+	size: 204, weight: 816, value: 50, outputHex: GENESIS_OUTPUT_HEX, outputAsm: GENESIS_OUTPUT_ASM, outputType: "pubkey",
+};
+
+function genesisCoinbaseOf(net) {
+	return net == "main" ? GENESIS_MAIN : GENESIS_OTHER;
+}
+
 // per-network genesis identity (block hash + time), from src/kernel/chainparams.cpp.
-// NOTE: "main" is still Bitcoin's placeholder genesis - the FDCX mainnet genesis is mined LAST (M4).
 const GENESIS = {
-	main:    { hash:"000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f", time:1231006505 },
+	main:    { hash:GENESIS_MAIN.hash, time:GENESIS_MAIN.time },
 	test:    { hash:"bcaff5c768de17bbe84be0559143324eff609268519dca3e0bf934b870006583", time:1795336056 },
 	regtest: { hash:"31c66469e9ff657e736aeedfeaf172e98625bb70112e399cb72853b2f7dd4b46", time:1296688602 },
 	signet:  { hash:"00000008819873e925422c1ff0f99f7cc9bbb232af63a077a480a3633bee1ef6", time:1598918400 },
 };
 
 function genesisCoinbaseTx(net) {
+	const c = genesisCoinbaseOf(net);
+	// address intentionally omitted: a pubkey output renders as an FDCX-prefixed address the explorer derives at
+	// view time, an OP_RETURN output has none. Genesis coinbase is unspendable, so this is cosmetic only.
+	const script = { asm: c.outputAsm, hex: c.outputHex, type: c.outputType };
+
+	if (c.outputType == "pubkey")
+		script.reqSigs = 1;
+
 	return {
-		hex: GENESIS_COINBASE_HEX,
-		txid: GENESIS_COINBASE_TXID,
-		hash: GENESIS_COINBASE_TXID,
-		version: 1, size: 204, vsize: 204, weight: 816, locktime: 0,
-		vin: [ { coinbase: GENESIS_COINBASE_SCRIPTSIG, sequence: 4294967295 } ],
-		// address intentionally omitted: the genesis output script is Satoshi's pubkey, which renders
-		// as an FDCX-prefixed address the explorer derives at view time (a hardcoded BTC address would
-		// be wrong for FDCX). Genesis coinbase is unspendable, so this is cosmetic only.
-		vout: [ { value: 50.00000000, n: 0, scriptPubKey: {
-			asm: GENESIS_OUTPUT_ASM, hex: GENESIS_OUTPUT_HEX, reqSigs: 1, type: "pubkey" } } ],
+		hex: c.hex,
+		txid: c.txid,
+		hash: c.txid,
+		version: 1, size: c.size, vsize: c.size, weight: c.weight, locktime: 0,
+		vin: [ { coinbase: c.scriptSig, sequence: 4294967295 } ],
+		vout: [ { value: c.value, n: 0, scriptPubKey: script } ],
 		blockhash: GENESIS[net].hash, time: GENESIS[net].time, blocktime: GENESIS[net].time,
 	};
 }
@@ -52,8 +77,10 @@ function genesisBlockStats(net) {
 		avgfee:0, avgfeerate:0, avgtxsize:0, blockhash:GENESIS[net].hash,
 		feerate_percentiles:[0,0,0,0,0], height:0, ins:0, maxfee:0, maxfeerate:0, maxtxsize:0,
 		medianfee:0, mediantime:GENESIS[net].time, mediantxsize:0, minfee:0, minfeerate:0, mintxsize:0,
-		outs:1, subsidy:5000000000, swtotal_size:0, swtotal_weight:0, swtxs:0, time:GENESIS[net].time,
-		total_out:0, total_size:0, total_weight:0, totalfee:0, txs:1, utxo_increase:1, utxo_size_inc:117,
+		outs:1, subsidy:Math.round(genesisCoinbaseOf(net).value * 100000000), swtotal_size:0, swtotal_weight:0, swtxs:0, time:GENESIS[net].time,
+		total_out:0, total_size:0, total_weight:0, totalfee:0, txs:1,
+		// note: an OP_RETURN output never enters the UTXO set
+		utxo_increase:(genesisCoinbaseOf(net).outputType == "nulldata" ? 0 : 1), utxo_size_inc:(genesisCoinbaseOf(net).outputType == "nulldata" ? 0 : 117),
 	};
 }
 
@@ -129,7 +156,7 @@ module.exports = {
 		"main": "https://explorer.feardc.net",
 	},
 	knownTransactionsByNetwork: {
-		main: GENESIS_COINBASE_TXID,
+		main: GENESIS_MAIN.txid,
 		test: GENESIS_COINBASE_TXID,
 		regtest: GENESIS_COINBASE_TXID,
 		signet: GENESIS_COINBASE_TXID
@@ -205,7 +232,7 @@ module.exports = {
 		"signet":  GENESIS.signet.hash,
 	},
 	genesisCoinbaseTransactionIdsByNetwork: {
-		"main":    GENESIS_COINBASE_TXID,
+		"main":    GENESIS_MAIN.txid,
 		"test":    GENESIS_COINBASE_TXID,
 		"regtest": GENESIS_COINBASE_TXID,
 		"signet":  GENESIS_COINBASE_TXID

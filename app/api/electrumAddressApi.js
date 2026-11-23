@@ -302,7 +302,7 @@ function getAddressTxids(addrScripthash) {
 
 			logStats("blockchainScripthash_getHistory", new Date().getTime() - startTime, true);
 
-			if (addrScripthash == coinConfig.genesisCoinbaseOutputAddressScripthash) {
+			if (genesisPaysScripthash(addrScripthash)) {
 				for (let i = 0; i < results.length; i++) {
 					results[i].result.unshift({tx_hash:coinConfig.genesisCoinbaseTransactionIdsByNetwork[global.activeBlockchain], height:0});
 				}
@@ -330,6 +330,14 @@ function getAddressTxids(addrScripthash) {
 	});
 }
 
+// genesis coinbase of the active network pays this script: Bitcoin's pubkey on testnet and regtest; the FDCX mainnet genesis
+// pays an OP_RETURN, which no address has
+function genesisPaysScripthash(addrScripthash) {
+	const tx = coinConfig.genesisCoinbaseTransactionsByNetwork[global.activeBlockchain];
+
+	return (addrScripthash == coinConfig.genesisCoinbaseOutputAddressScripthash) && tx && (tx.vout[0].scriptPubKey.type == "pubkey");
+}
+
 function getAddressBalance(addrScripthash) {
 	return new Promise(function(resolve, reject) {
 		var startTime = new Date().getTime();
@@ -342,10 +350,11 @@ function getAddressBalance(addrScripthash) {
 
 			logStats("blockchainScripthash_getBalance", new Date().getTime() - startTime, true);
 
-			if (addrScripthash == coinConfig.genesisCoinbaseOutputAddressScripthash) {
+			if (genesisPaysScripthash(addrScripthash)) {
 				for (let i = 0; i < results.length; i++) {
-					var coinbaseBlockReward = coinConfig.blockRewardFunction(0, global.activeBlockchain);
-					
+					// note: what the genesis coinbase of this network really pays (it is no UTXO, electrum does not count it)
+					var coinbaseBlockReward = coinConfig.genesisCoinbaseTransactionsByNetwork[global.activeBlockchain].vout[0].value;
+
 					results[i].result.confirmed += (coinbaseBlockReward * coinConfig.baseCurrencyUnit.multiplier);
 				}
 			}
