@@ -77,20 +77,9 @@ router.get("/index-halving-countdown", asyncHandler(async (req, res, next) => {
 		let promises = [];
 
 		res.locals.getblockchaininfo = getblockchaininfo;
-		res.locals.difficultyPeriod = parseInt(Math.floor(getblockchaininfo.blocks / coinConfig.difficultyAdjustmentBlockCount));
 
 		// the tip block (height 0 = the genesis block on a fresh chain)
 		let blockHeights = [getblockchaininfo.blocks];
-
-		promises.push(utils.timePromise("snippet.index-halving-countdown.getBlockHeaderByHeight", async () => {
-			let h = coinConfig.difficultyAdjustmentBlockCount * res.locals.difficultyPeriod;
-			// period 0 is measured from block 1: the genesis timestamp can be far older than the chain
-			// (mining starts after the genesis was made), which would skew the pace for the whole period
-			if (h == 0 && getblockchaininfo.blocks >= 1) {
-				h = 1;
-			}
-			res.locals.difficultyPeriodFirstBlockHeader = await coreApi.getBlockHeaderByHeight(h);
-		}));
 
 		promises.push(utils.timePromise("snippet.index-halving-countdown.getBlocksByHeight", async () => {
 			const latestBlocks = await coreApi.getBlocksByHeight(blockHeights);
@@ -101,7 +90,7 @@ router.get("/index-halving-countdown", asyncHandler(async (req, res, next) => {
 		await utils.awaitPromises(promises);
 
 
-		let nextHalvingData = utils.nextHalvingEstimates(res.locals.difficultyPeriodFirstBlockHeader, res.locals.latestBlocks[0]);
+		let nextHalvingData = utils.nextHalvingEstimates(res.locals.latestBlocks[0]);
 
 		res.locals.nextHalvingData = nextHalvingData;
 

@@ -101,12 +101,17 @@ router.get("/", asyncHandler(async (req, res, next) => {
 			res.locals.smartFeeEstimates = smartFeeEstimates;
 		}, perfResults));
 
+		// the last hour is the hashrate mining now; 1 and 7 days next to it (a young chain counts from its genesis)
 		promises.push(utils.timePromise("homepage.getNetworkHashrate", async () => {
-			res.locals.hashrate7d = await coreApi.getNetworkHashrate(7 * 24 * blocksPerHour);
+			res.locals.hashrate1h = await coreApi.getNetworkHashrate(blocksPerHour);
 		}, perfResults));
 
 		promises.push(utils.timePromise("homepage.getNetworkHashrate", async () => {
-			res.locals.hashrate30d = await coreApi.getNetworkHashrate(30 * 24 * blocksPerHour);
+			res.locals.hashrate1d = await coreApi.getNetworkHashrate(24 * blocksPerHour);
+		}, perfResults));
+
+		promises.push(utils.timePromise("homepage.getNetworkHashrate", async () => {
+			res.locals.hashrate7d = await coreApi.getNetworkHashrate(7 * 24 * blocksPerHour);
 		}, perfResults));
 
 
@@ -118,8 +123,6 @@ router.get("/", asyncHandler(async (req, res, next) => {
 
 		res.locals.getblockchaininfo = getblockchaininfo;
 
-		res.locals.difficultyPeriod = parseInt(Math.floor(getblockchaininfo.blocks / coinConfig.difficultyAdjustmentBlockCount));
-			
 
 		// newest first, +1 to page size here so we have the next block to calculate T.T.M.; never below
 		// the genesis block (a young chain has fewer blocks than the page size, height 0 shows genesis)
@@ -143,20 +146,13 @@ router.get("/", asyncHandler(async (req, res, next) => {
 		}, perfResults));
 
 		promises.push(utils.timePromise("homepage.getBlockHeaderByHeight", async () => {
-			let h = coinConfig.difficultyAdjustmentBlockCount * res.locals.difficultyPeriod;
-			// period 0 is measured from block 1: the genesis timestamp can be far older than the chain
-			// (mining starts after the genesis was made), which would skew the pace for the whole period
-			if (h == 0 && getblockchaininfo.blocks >= 1) {
-				h = 1;
-			}
-			res.locals.difficultyPeriodFirstBlockHeader = await coreApi.getBlockHeaderByHeight(h);
+			res.locals.difficultyPastBlockHeader = await coreApi.getDifficultyPastBlockHeader(getblockchaininfo.blocks);
 		}, perfResults));
 
 		promises.push(utils.timePromise("homepage.getBlocksByHeight", async () => {
 			const latestBlocks = await coreApi.getBlocksByHeight(blockHeights);
-			
+
 			res.locals.latestBlocks = latestBlocks;
-			res.locals.blocksUntilDifficultyAdjustment = ((res.locals.difficultyPeriod + 1) * coinConfig.difficultyAdjustmentBlockCount) - latestBlocks[0].height;
 		}));
 
 		
@@ -211,15 +207,13 @@ router.get("/", asyncHandler(async (req, res, next) => {
 
 
 
-		let eraStartBlockHeader = res.locals.difficultyPeriodFirstBlockHeader;
 		let currentBlock = res.locals.latestBlocks[0];
 
-		res.locals.difficultyAdjustmentData = utils.difficultyAdjustmentEstimates(eraStartBlockHeader, currentBlock);
+		if (res.locals.difficultyPastBlockHeader) {
+			res.locals.difficultyChangeData = utils.difficultyChangeEstimate(currentBlock, res.locals.difficultyPastBlockHeader);
+		}
 
-		res.locals.nextHalvingData = utils.nextHalvingEstimates(
-			res.locals.difficultyPeriodFirstBlockHeader,
-			res.locals.latestBlocks[0],
-			res.locals.difficultyAdjustmentData);
+		res.locals.nextHalvingData = utils.nextHalvingEstimates(currentBlock);
 
 
 
@@ -1419,11 +1413,23 @@ router.get("/block-analysis/:blockHashOrHeight", function(req, res, next) {
 	}
 });
 
-router.get("/block-analysis", function(req, res, next) {
+router.get("/block-analysis", asyncHandler(async (req, res, next) => {
+	// note: example blocks are taken from this chain: genesis, first block, then spread up to the tip
+	let tip = 0;
+
+	try {
+		tip = (await coreApi.getBlockchainInfo()).blocks;
+
+	} catch (err) {
+		utils.logError("blockAnalysisTip", err);
+	}
+
+	res.locals.exampleHeights = [...new Set([0, 1, Math.floor(tip / 4), Math.floor(tip / 2), tip].filter(h => h <= tip))];
+
 	res.render("block-analysis-search");
 
 	next();
-});
+}));
 
 router.get("/tx/:transactionId@:blockHeight", asyncHandler(async (req, res, next) => {
 	req.query.blockHeight = req.params.blockHeight;
@@ -1839,31 +1845,20 @@ router.get("/next-halving", asyncHandler(async (req, res, next) => {
 		let promises = [];
 
 		res.locals.getblockchaininfo = getblockchaininfo;
-		res.locals.difficultyPeriod = parseInt(Math.floor(getblockchaininfo.blocks / coinConfig.difficultyAdjustmentBlockCount));
 
 		// the tip block (height 0 = the genesis block on a fresh chain)
 		let blockHeights = [getblockchaininfo.blocks];
 
-		promises.push(utils.timePromise("homepage.getBlockHeaderByHeight", async () => {
-			let h = coinConfig.difficultyAdjustmentBlockCount * res.locals.difficultyPeriod;
-			// period 0 is measured from block 1: the genesis timestamp can be far older than the chain
-			// (mining starts after the genesis was made), which would skew the pace for the whole period
-			if (h == 0 && getblockchaininfo.blocks >= 1) {
-				h = 1;
-			}
-			res.locals.difficultyPeriodFirstBlockHeader = await coreApi.getBlockHeaderByHeight(h);
-		}, perfResults));
-
 		promises.push(utils.timePromise("homepage.getBlocksByHeight", async () => {
 			const latestBlocks = await coreApi.getBlocksByHeight(blockHeights);
-			
+
 			res.locals.latestBlocks = latestBlocks;
 		}));
 
 		await utils.awaitPromises(promises);
 
 
-		let nextHalvingData = utils.nextHalvingEstimates(res.locals.difficultyPeriodFirstBlockHeader, res.locals.latestBlocks[0]);
+		let nextHalvingData = utils.nextHalvingEstimates(res.locals.latestBlocks[0]);
 
 		res.locals.nextHalvingData = nextHalvingData;
 
@@ -2297,8 +2292,24 @@ router.get("/tx-stats", asyncHandler(async (req, res, next) => {
 }));
 
 router.get("/difficulty-history", function(req, res, next) {
+	// difficulty changes on every block (ASERT): the chart reads up to 500 blocks spread over the chain
+	res.locals.blockCount = 0;
+	res.locals.sampleHeights = [];
+
+	// testnet and regtest allow a block of the lowest difficulty after 2 minutes without a block; the chart leaves
+	// those out, the difficulty of the chain does not follow them (0 = keep all, mainnet has no such blocks)
+	res.locals.minDifficultySkip = 0;
+	const powLimitBits = coinConfig.powLimitBitsByNetwork && coinConfig.powLimitBitsByNetwork[global.activeBlockchain];
+	if (powLimitBits && (global.activeBlockchain == "test" || global.activeBlockchain == "regtest")) {
+		const exponent = parseInt(powLimitBits.substring(0, 2), 16);
+		const mantissa = parseInt(powLimitBits.substring(2), 16);
+
+		res.locals.minDifficultySkip = (0xffff * Math.pow(256, 0x1d - 3)) / (mantissa * Math.pow(256, exponent - 3));
+	}
+
 	coreApi.getBlockchainInfo().then(function(getblockchaininfo) {
 		res.locals.blockCount = getblockchaininfo.blocks;
+		res.locals.sampleHeights = utils.difficultySampleHeights(getblockchaininfo.blocks);
 
 		res.render("difficulty-history");
 

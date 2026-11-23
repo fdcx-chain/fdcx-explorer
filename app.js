@@ -557,7 +557,6 @@ async function onRpcConnectionVerified(getnetworkinfo, getblockchaininfo) {
 		loadDifficultyHistory(getblockchaininfo.blocks);
 
 		// refresh difficulty history periodically
-		// TODO: refresh difficulty history when there's a new block and height % 2016 == 0
 		setInterval(loadDifficultyHistory, 15 * 60 * 1000);
 
 
@@ -625,13 +624,9 @@ async function loadDifficultyHistory(tipBlockHeight=null) {
 		return;
 	}
 
-	let height = 0;
-	let heights = [];
-
-	while (height <= tipBlockHeight) {
-		heights.push(height);
-		height += global.coinConfig.difficultyAdjustmentBlockCount;
-	}
+	// difficulty changes on every block (ASERT): up to 500 blocks spread over the chain and the tip, so the
+	// all-time high is the highest of those (close, a short peak between two of them can be missed)
+	let heights = utils.difficultySampleHeights(tipBlockHeight);
 
 	global.difficultyHistory = await coreApi.getDifficultyByBlockHeights(heights);
 	

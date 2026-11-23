@@ -1558,75 +1558,49 @@ function expressRequestToJson(req) {
 	};
 }
 
-function difficultyAdjustmentEstimates(eraStartBlockHeader, currentBlockHeader) {
-	let difficultyPeriod = parseInt(Math.floor(currentBlockHeader.height / coinConfig.difficultyAdjustmentBlockCount));
-	let blocksUntilDifficultyAdjustment = ((difficultyPeriod + 1) * coinConfig.difficultyAdjustmentBlockCount) - currentBlockHeader.height;
+// FDCX retargets on every block (ASERT, half-life coinConfig.difficultyHalfLifeBlocks): the change of the
+// difficulty over the last half-life, measured from a block the chain mined at its own difficulty
+function difficultyChangeEstimate(currentBlockHeader, pastBlockHeader) {
+	const blocks = currentBlockHeader.height - pastBlockHeader.height;
 
-	let heightDiff = currentBlockHeader.height - eraStartBlockHeader.height;
-	let blockCount = heightDiff + 1;
-	let timeDiff = currentBlockHeader.mediantime - eraStartBlockHeader.mediantime;
-	let timePerBlock = timeDiff / heightDiff;
-	let timePerBlockDuration = moment.duration(timePerBlock * 1000);
-	let daysUntilAdjustment = new Decimal(blocksUntilDifficultyAdjustment).times(timePerBlock).dividedBy(60 * 60 * 24);
-	let hoursUntilAdjustment = new Decimal(blocksUntilDifficultyAdjustment).times(timePerBlock).dividedBy(60 * 60);
-	let duaDP1 = daysUntilAdjustment.toDP(1);
-	let daysUntilAdjustmentStr = daysUntilAdjustment > 1 ? `~${duaDP1} day${duaDP1 == "1" ? "" : "s"}` : "< 1 day";
-	let hoursUntilAdjustmentStr = hoursUntilAdjustment > 1 ? `~${hoursUntilAdjustment.toDP(0)} hr${hoursUntilAdjustment.toDP(1) == "1" ? "" : "s"}` : "< 1 hr";
-	let nowTime = new Date().getTime() / 1000;
-	let dt = nowTime - eraStartBlockHeader.time;
-	let timePerBlock2 = dt / heightDiff;
-	let predictedBlockCount = dt / coinConfig.targetBlockTimeSeconds;
-
-	let blockRatioPercent = new Decimal(blockCount / predictedBlockCount).times(100);
-	if (blockRatioPercent > 400) {
-		blockRatioPercent = new Decimal(400);
-	}
-	if (blockRatioPercent < 25) {
-		blockRatioPercent = new Decimal(25);
+	if (blocks < 1 || !(pastBlockHeader.difficulty > 0) || !(currentBlockHeader.difficulty > 0)) {
+		return { estimateAvailable: false, blocks: blocks };
 	}
 
+	const delta = new Decimal(currentBlockHeader.difficulty).dividedBy(pastBlockHeader.difficulty).minus(1).times(100);
 
-	let diffAdjPercent = blockRatioPercent.minus(new Decimal(100));
-	let diffAdjText = `Blocks during the current difficulty epoch have taken this long, on average, to be mined. If this pace continues, then in ${blocksUntilDifficultyAdjustment.toLocaleString()} block${blocksUntilDifficultyAdjustment == 1 ? "" : "s"} (${daysUntilAdjustmentStr}) the difficulty will adjust upward: +${diffAdjPercent.toDP(1)}%`;
-	let diffAdjSign = "+";
-	let textColorClass = "text-success";
-
-	if (predictedBlockCount > blockCount) {
-		diffAdjPercent = new Decimal(100).minus(blockRatioPercent).times(-1);
-		diffAdjText = `Blocks during the current difficulty epoch have taken this long, on average, to be mined. If this pace continues, then in ${blocksUntilDifficultyAdjustment.toLocaleString()} block${blocksUntilDifficultyAdjustment == 1 ? "" : "s"} (${daysUntilAdjustmentStr}) the difficulty will adjust downward: -${diffAdjPercent.toDP(1)}%`;
-		diffAdjSign = "-";
-		textColorClass = "text-danger";
-	}
-
-	// at the lowest difficulty a slow epoch changes nothing, it can not go lower
+	// the lowest difficulty: mainnet floor, or a testnet block allowed after 2 minutes without a block
 	const powLimitBits = coinConfig.powLimitBitsByNetwork && coinConfig.powLimitBitsByNetwork[global.activeBlockchain];
-	const atMinimum = !!powLimitBits && currentBlockHeader.bits == powLimitBits && diffAdjSign == "-";
+	const atMinimum = !!powLimitBits && currentBlockHeader.bits == powLimitBits;
 
 	return {
-		estimateAvailable: blockCount > 30 && !isNaN(diffAdjPercent),
+		estimateAvailable: true,
 		atMinimum: atMinimum,
-
-		blockCount: blockCount,
-		blocksLeft: blocksUntilDifficultyAdjustment,
-		daysLeftStr: daysUntilAdjustmentStr,
-		timeLeftStr: (daysUntilAdjustment < 1 ? hoursUntilAdjustmentStr : daysUntilAdjustmentStr),
-		calculationBlockCount: heightDiff,
-		currentEpoch: difficultyPeriod,
-
-		delta: diffAdjPercent,
-		sign: diffAdjSign,
-
-		timePerBlock: timePerBlock,
-		firstBlockTime: eraStartBlockHeader.time,
-		nowTime: nowTime,
-		dt: dt,
-		predictedBlockCount: predictedBlockCount,
-
-		//nameDesc: `Estimate for the difficulty adjustment that will occur in ${blocksUntilDifficultyAdjustment.toLocaleString()} block${blocksUntilDifficultyAdjustment == 1 ? "" : "s"} (${daysUntilAdjustmentStr}). This is calculated using the average block time over the last ${heightDiff} block(s). This estimate becomes more reliable as the difficulty epoch nears its end.`,
+		blocks: blocks,
+		fromHeight: pastBlockHeader.height,
+		toHeight: currentBlockHeader.height,
+		delta: delta,
+		sign: (delta >= 0 ? "+" : "-")
 	};
 }
 
-function nextHalvingEstimates(eraStartBlockHeader, currentBlockHeader, difficultyAdjustmentDataArg=null) {
+// heights for a difficulty chart: genesis, then every step up to the tip, at most maxPoints, the tip always last
+function difficultySampleHeights(tipHeight, maxPoints=500) {
+	const step = Math.max(1, Math.ceil(tipHeight / maxPoints));
+	const heights = [];
+
+	for (let h = 0; h <= tipHeight; h += step) {
+		heights.push(h);
+	}
+
+	if (heights[heights.length - 1] != tipHeight) {
+		heights.push(tipHeight);
+	}
+
+	return heights;
+}
+
+function nextHalvingEstimates(currentBlockHeader) {
 	let blockCount = currentBlockHeader.height;
 	let halvingBlockInterval = coinConfig.halvingBlockIntervalsByNetwork[global.activeBlockchain];
 	// Math.floor, not parseInt: parseInt reads 1/52116288 = "1.9e-8" as 1
@@ -1647,18 +1621,9 @@ function nextHalvingEstimates(eraStartBlockHeader, currentBlockHeader, difficult
 		};
 	}
 
-	let difficultyAdjustmentData = difficultyAdjustmentDataArg;
-	if (!difficultyAdjustmentData) {
-		difficultyAdjustmentData = difficultyAdjustmentEstimates(eraStartBlockHeader, currentBlockHeader);
-	}
-
-	let blockCountAffectedByCurrentDifficultyDelta = Math.min(difficultyAdjustmentData.blocksLeft, blocksUntilNextHalving);
-	// the current period's measured pace only counts once it can be estimated (30+ blocks), else plan with the target time
-	let measuredTimePerBlock = (difficultyAdjustmentData.estimateAvailable ? difficultyAdjustmentData.timePerBlock : coinConfig.targetBlockTimeSeconds);
-	let currDifficultyEraTimeDifferential = (coinConfig.targetBlockTimeSeconds - measuredTimePerBlock) * blockCountAffectedByCurrentDifficultyDelta;
-
-
-	let secondsUntilNextHalving = blocksUntilNextHalving * targetBlockTimeSeconds - currDifficultyEraTimeDifferential;
+	// ASERT holds the chain at one block per target time from the genesis (a chain behind its schedule
+	// gets easier until it catches up), so the target time is the estimate
+	let secondsUntilNextHalving = blocksUntilNextHalving * targetBlockTimeSeconds;
 	let daysUntilNextHalving = secondsUntilNextHalving / 60 / 60 / 24;
 	let nextHalvingDate = new Date(new Date().getTime() + secondsUntilNextHalving * 1000);
 
@@ -1672,9 +1637,7 @@ function nextHalvingEstimates(eraStartBlockHeader, currentBlockHeader, difficult
 		blocksUntilNextHalving: blocksUntilNextHalving,
 		targetBlockTimeSeconds: targetBlockTimeSeconds,
 		daysUntilNextHalving: daysUntilNextHalving,
-		nextHalvingDate: nextHalvingDate,
-
-		difficultyAdjustmentData: difficultyAdjustmentData
+		nextHalvingDate: nextHalvingDate
 	};
 }
 
@@ -1887,7 +1850,8 @@ module.exports = {
 	getVoutAddresses: getVoutAddresses,
 	xpubChangeVersionBytes: xpubChangeVersionBytes,
 	bip32Addresses: bip32Addresses,
-	difficultyAdjustmentEstimates: difficultyAdjustmentEstimates,
+	difficultyChangeEstimate: difficultyChangeEstimate,
+	difficultySampleHeights: difficultySampleHeights,
 	nextHalvingEstimates: nextHalvingEstimates,
 	sleep: sleep,
 	obfuscateProperties: obfuscateProperties,

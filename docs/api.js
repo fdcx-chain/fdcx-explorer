@@ -144,7 +144,7 @@ module.exports = {
 		{
 			"category":"mining",
 			"url":"/mining/diff-adj-estimate",
-			"desc":"Returns the current estimate for the next difficulty adjustment as a percentage (once the current difficulty period has 30+ blocks)."
+			"desc":"Returns the change of the difficulty over the last 288 blocks (one ASERT half-life, 4.8 hours) as a percentage. FDCX adjusts the difficulty on every block."
 		},
 		{
 			"category":"mining",

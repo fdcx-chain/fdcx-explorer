@@ -11,12 +11,13 @@ block content
 		h6.mb-2 About the Difficulty Adjustment
 
 		ul.mb-0.ms-n3
-			li Mining difficulty adjusts automatically every #{coinConfig.difficultyAdjustmentBlockCount.toLocaleString()} blocks.
 			- const minutesText = `${coinConfig.targetBlockTimeMinutes} minute${coinConfig.targetBlockTimeMinutes == 1 ? "" : "s"}`;
-			li The adjustment aims to maintain an average block-mining time of #{minutesText}.
-			li An increase in the difficulty indicates that the average block-mining time during the previous adjustment epoch was less than #{minutesText} (due to more miners joining the network and searching for blocks).
-			li A decrease in difficulty indicates miners have left the network so finding each block is adjusted to be easier for the smaller number remaining.
-			li The numeric Difficulty is a multiple of the difficulty of finding the easiest block (Block #0).
+			li Mining difficulty adjusts on every block (ASERT, half-life #{coinConfig.difficultyHalfLifeBlocks.toLocaleString()} blocks), so the chain keeps one block per #{minutesText} counted from its genesis.
+			li Blocks faster than that make the difficulty rise, slower blocks make it fall; a chain behind its schedule gets easier until it has caught up.
+			li Difficulty 1 is the difficulty of compact bits 1d00ffff, as in Bitcoin; FDCX mainnet goes down to 1/256 of that.
+			li The chart reads up to 500 blocks spread over the whole chain, the data tab lists them.
+			if (minDifficultySkip)
+				li Blocks of the lowest difficulty, allowed on this network after 2 minutes without a block, are left out.
 
 			
 
@@ -72,10 +73,9 @@ block content
 								table.table.table-striped.table-borderless.mb-3
 									thead
 										tr
-											th.text-end.text-card-highlight.text-uppercase.fw-light Epoch
-											th.text-end.text-card-highlight.text-uppercase.fw-light Start Block
+											th.text-end.text-card-highlight.text-uppercase.fw-light Block
 											th.text-end.text-card-highlight.fw-light
-												span.text-uppercase Start Date
+												span.text-uppercase Date
 												small.ms-1 (utc)
 											//th Date
 											//th.text-end Block Start
@@ -85,7 +85,6 @@ block content
 											
 									tbody(id="difficulty-table-body")
 										tr(id="difficulty-table-row-prototype", style="display: none;")
-											td.text-end.data-epoch
 											td.text-end.data-start-block
 											td.text-end.data-start-date
 											//td.data-date
@@ -108,16 +107,13 @@ block endOfBody
 	script.
 		var blockCount = !{blockCount};
 		var yearItems = !{JSON.stringify(yearItems)};
-		
-		var heights = [];
-		var height = 0;
-		var chunkSize = 10;
-		var summary = null;
+		var blocksPerYear = !{Math.round(365 * 24 * 3600 / coinConfig.targetBlockTimeSeconds)};
+		var minDifficultySkip = !{minDifficultySkip};
 
-		while (height <= blockCount) {
-			heights.push([height]);
-			height += !{coinConfig.difficultyAdjustmentBlockCount};
-		}
+		// difficulty changes on every block (ASERT): blocks spread over the chain, chosen by the route
+		var heights = !{JSON.stringify(sampleHeights)}.map(h => [h]);
+		var chunkSize = 50;
+		var summary = null;
 
 		$(document).ready(function() {
 			var heightChunks = [];
@@ -201,9 +197,6 @@ block endOfBody
 			summary.difficultyData.reverse();
 			summary.difficultyDeltaData.reverse();
 
-			let periodBlocks = !{coinConfig.difficultyAdjustmentBlockCount};
-			let latestBlockStart = periodBlocks * (summary.difficultyData.length - 1);
-
 			for (var i = 0; i < summary.difficultyData.length; i++) {
 				var item = summary.difficultyData[i];
 				var deltaItem = summary.difficultyDeltaData[i];
@@ -212,9 +205,8 @@ block endOfBody
 				row.attr("id", null);
 				//row.addClass("fee-rate-table-row");
 
-				var startBlock = latestBlockStart - periodBlocks * i;
+				var startBlock = item.height;
 
-				row.find(".data-epoch").text(item.epoch);
 				row.find(".data-start-block").html(`<a href="./block-height/${startBlock}">${startBlock.toLocaleString()}</a>`);
 				row.find(".data-start-date").text(new Date(item.date * 1000).toISOString().slice(0, 10));
 				//row.find(".data-date").text(item.count.toLocaleString());
@@ -317,7 +309,7 @@ block endOfBody
 							position: 'bottom',
 							scaleLabel: {
 								display: true,
-								labelString: 'Difficulty Epoch'
+								labelString: 'Block'
 							},
 							grid: {
 								color: gridLineColor
@@ -382,7 +374,12 @@ block endOfBody
 		}
 
 		function summarizeData(raw) {
-			raw.heights.sort((a, b) => { a - b });
+			raw.heights.sort((a, b) => a - b);
+
+			// leave out the network's lowest-difficulty blocks (testnet rule after 2 minutes without a block)
+			if (minDifficultySkip > 0) {
+				raw.heights = raw.heights.filter(h => !(raw[`${h}`].difficulty <= minDifficultySkip * 1.0001));
+			}
 			
 			var summary = {};
 			summary.difficultyData = [];
@@ -403,15 +400,18 @@ block endOfBody
 				var heightStr = `${raw.heights[i]}`;
 				var previousHeightStr = `${raw.heights[i - 1]}`;
 
-				summary.difficultyData.push({epoch:i, date:raw[heightStr].time, difficulty:raw[heightStr].difficulty});
+				var blockHeight = raw.heights[i];
 
-				summary.graphData.push({x:i, y:raw[heightStr].difficulty});
+				summary.difficultyData.push({height:blockHeight, date:raw[heightStr].time, difficulty:raw[heightStr].difficulty});
 
-				var yearIndex = Math.floor((raw.heights.length - i) / 26);
+				summary.graphData.push({x:blockHeight, y:raw[heightStr].difficulty});
+
+				// how many years before the tip this block is
+				var yearIndex = Math.floor((blockCount - blockHeight) / blocksPerYear);
 
 				for (let j = 0; j < yearItems.length; j++) {
 					if (yearIndex < yearItems[j][1]) {
-						summary.graphData_years[yearItems[j][1]].push({x:i, y:raw[heightStr].difficulty});
+						summary.graphData_years[yearItems[j][1]].push({x:blockHeight, y:raw[heightStr].difficulty});
 					}
 				}
 
@@ -419,11 +419,11 @@ block endOfBody
 				if (i == 0) {
 					for (let j = 0; j < yearItems.length; j++) {
 						if (yearIndex < yearItems[j][1]) {
-							summary.changeGraphData_years[yearItems[j][1]].push({x:i, y:0});
+							summary.changeGraphData_years[yearItems[j][1]].push({x:blockHeight, y:0});
 						}
 					}
 
-					summary.difficultyDeltaData.push({epoch:i});
+					summary.difficultyDeltaData.push({height:blockHeight});
 
 				} else {
 					var d1 = raw[heightStr].difficulty;
@@ -431,7 +431,7 @@ block endOfBody
 
 					var deltaPercent = 100 * (d1 / d0 - 1);
 
-					summary.difficultyDeltaData.push({epoch:i, difficultyDelta:deltaPercent});
+					summary.difficultyDeltaData.push({height:blockHeight, difficultyDelta:deltaPercent});
 
 					/*if (d1 > d0) {
 						// increase
@@ -454,7 +454,7 @@ block endOfBody
 
 					for (let j = 0; j < yearItems.length; j++) {
 						if (yearIndex < yearItems[j][1]) {
-							summary.changeGraphData_years[yearItems[j][1]].push({x:i, y:deltaPercent});
+							summary.changeGraphData_years[yearItems[j][1]].push({x:blockHeight, y:deltaPercent});
 						}
 					}
 				}

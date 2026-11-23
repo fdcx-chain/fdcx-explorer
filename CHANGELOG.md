@@ -1,3 +1,12 @@
+##### v1.2.0
+###### 2026-11-23
+
+* Mainnet genesis with its OP_RETURN headline, each network shows its own genesis
+* Genesis transaction page works when the chain has only genesis
+* Block analysis examples are blocks of this chain
+* Difficulty follows the per-block retarget: change over the last 288 blocks, history chart by block, no 20,160-block periods
+* Hashrate of the last hour on the home page, 1 and 7 days next to it
+
 ##### v1.1.0
 ###### 2026-11-21
 

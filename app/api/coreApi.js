@@ -828,6 +828,31 @@ function getBlockHeaderByHeight(blockHeight) {
 	});
 }
 
+// the block the difficulty change is measured from: one ASERT half-life before the tip, never the genesis (its
+// difficulty is not one the chain mined at) and on testnet/regtest never a minimum-difficulty block (allowed there
+// after 2 minutes without a block, it would make the change look like thousands of percent); null when the chain
+// is too young for a change
+async function getDifficultyPastBlockHeader(tipHeight) {
+	if (tipHeight < 2) {
+		return null;
+	}
+
+	const coinConfig = global.coinConfig;
+	const minDifficultyRule = (global.activeBlockchain == "test" || global.activeBlockchain == "regtest");
+	const powLimitBits = coinConfig.powLimitBitsByNetwork && coinConfig.powLimitBitsByNetwork[global.activeBlockchain];
+	let height = Math.max(1, tipHeight - coinConfig.difficultyHalfLifeBlocks);
+
+	for (let tries = 0; tries < 10 && height >= 1; tries++, height--) {
+		const header = await getBlockHeaderByHeight(height);
+
+		if (!minDifficultyRule || !powLimitBits || header.bits != powLimitBits) {
+			return header;
+		}
+	}
+
+	return null;
+}
+
 function getBlockHeadersByHeight(blockHeights) {
 	return new Promise(function(resolve, reject) {
 		let promises = [];
@@ -2275,6 +2300,7 @@ module.exports = {
 	buildBlockAnalysisData: buildBlockAnalysisData,
 	getBlockHeaderByHash: getBlockHeaderByHash,
 	getBlockHeaderByHeight: getBlockHeaderByHeight,
+	getDifficultyPastBlockHeader: getDifficultyPastBlockHeader,
 	getBlockHeadersByHeight: getBlockHeadersByHeight,
 	getTxOut: getTxOut,
 	buildMempoolSummary: buildMempoolSummary,

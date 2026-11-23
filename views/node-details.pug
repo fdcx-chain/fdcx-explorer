@@ -68,7 +68,7 @@ block content
 								br
 								small.text-muted (headers: #{getblockchaininfo.headers.toLocaleString()})
 
-						+summaryItem("Difficulty", `Mining difficulty (adjusted every ${coinConfig.difficultyAdjustmentBlockCount.toLocaleString()} blocks to keep the time per block at around ${coinConfig.targetBlockTimeMinutes} minute${coinConfig.targetBlockTimeMinutes == 1 ? "" : "s"})`)
+						+summaryItem("Difficulty", `Mining difficulty (adjusted on every block, ASERT with a half-life of ${coinConfig.difficultyHalfLifeBlocks.toLocaleString()} blocks, to keep the time per block at around ${coinConfig.targetBlockTimeMinutes} minute${coinConfig.targetBlockTimeMinutes == 1 ? "" : "s"})`)
 							- var difficultyData = utils.formatLargeNumber(getblockchaininfo.difficulty, 3);
 							if (getblockchaininfo.difficulty > 1000)
 								span.border-dotted(title=parseFloat(getblockchaininfo.difficulty).toLocaleString(), data-bs-toggle="tooltip")

@@ -274,20 +274,9 @@ router.get("/blockchain/next-halving", asyncHandler(async (req, res, next) => {
 		let promises = [];
 
 		res.locals.getblockchaininfo = getblockchaininfo;
-		res.locals.difficultyPeriod = parseInt(Math.floor(getblockchaininfo.blocks / coinConfig.difficultyAdjustmentBlockCount));
 
 		// the tip block (height 0 = the genesis block on a fresh chain)
 		let blockHeights = [getblockchaininfo.blocks];
-
-		promises.push(utils.timePromise("homepage.getBlockHeaderByHeight", async () => {
-			let h = coinConfig.difficultyAdjustmentBlockCount * res.locals.difficultyPeriod;
-			// period 0 is measured from block 1: the genesis timestamp can be far older than the chain
-			// (mining starts after the genesis was made), which would skew the pace for the whole period
-			if (h == 0 && getblockchaininfo.blocks >= 1) {
-				h = 1;
-			}
-			res.locals.difficultyPeriodFirstBlockHeader = await coreApi.getBlockHeaderByHeight(h);
-		}));
 
 		promises.push(utils.timePromise("homepage.getBlocksByHeight", async () => {
 			const latestBlocks = await coreApi.getBlocksByHeight(blockHeights);
@@ -298,7 +287,7 @@ router.get("/blockchain/next-halving", asyncHandler(async (req, res, next) => {
 		await utils.awaitPromises(promises);
 
 
-		let nextHalvingData = utils.nextHalvingEstimates(res.locals.difficultyPeriodFirstBlockHeader, res.locals.latestBlocks[0]);
+		let nextHalvingData = utils.nextHalvingEstimates(res.locals.latestBlocks[0]);
 
 		// timeAgo =  moment.duration(moment.utc(new Date()).diff(moment.utc(new Date())));
 		let timeAgo = moment.duration(moment.utc(nextHalvingData.nextHalvingDate).diff(moment.utc(new Date())));
@@ -699,6 +688,8 @@ router.get("/mining/hashrate", asyncHandler(async (req, res, next) => {
 	}
 }));
 
+// FDCX adjusts the difficulty on every block (ASERT): this is the change over the last half-life (288 blocks),
+// the same number the home page shows, as a percentage with 2 decimals
 router.get("/mining/diff-adj-estimate", asyncHandler(async (req, res, next) => {
 	const { perfId, perfResults } = utils.perfLogNewItem({action:"api.diff-adj-estimate"});
 	res.locals.perfId = perfId;
@@ -706,59 +697,27 @@ router.get("/mining/diff-adj-estimate", asyncHandler(async (req, res, next) => {
 	let promises = [];
 	const getblockchaininfo = await utils.timePromise("api_diffAdjEst_getBlockchainInfo", coreApi.getBlockchainInfo);
 	let currentBlock;
-	let difficultyPeriod = parseInt(Math.floor(getblockchaininfo.blocks / coinConfig.difficultyAdjustmentBlockCount));
-	let difficultyPeriodFirstBlockHeader;
-	
+	let pastBlockHeader;
+
 	promises.push(utils.timePromise("api.diff-adj-est.getBlockHeaderByHeight", async () => {
 		currentBlock = await coreApi.getBlockHeaderByHeight(getblockchaininfo.blocks);
 	}, perfResults));
-	
-	promises.push(utils.timePromise("api.diff-adj-est.getBlockHeaderByHeight2", async () => {
-		let h = coinConfig.difficultyAdjustmentBlockCount * difficultyPeriod;
-		// period 0 is measured from block 1: the genesis timestamp can be far older than the chain
-		// (mining starts after the genesis was made), which would skew the pace for the whole period
-		if (h == 0 && getblockchaininfo.blocks >= 1) {
-			h = 1;
-		}
-		difficultyPeriodFirstBlockHeader = await coreApi.getBlockHeaderByHeight(h);
+
+	promises.push(utils.timePromise("api.diff-adj-est.getDifficultyPastBlockHeader", async () => {
+		pastBlockHeader = await coreApi.getDifficultyPastBlockHeader(getblockchaininfo.blocks);
 	}, perfResults));
 
 	await utils.awaitPromises(promises);
-	
-	let firstBlockHeader = difficultyPeriodFirstBlockHeader;
-	let heightDiff = currentBlock.height - firstBlockHeader.height;
-	let blockCount = heightDiff + 1;
-	let timeDiff = currentBlock.mediantime - firstBlockHeader.mediantime;
-	let timePerBlock = timeDiff / heightDiff;
-	let dt = new Date().getTime() / 1000 - firstBlockHeader.time;
-	let predictedBlockCount = dt / coinConfig.targetBlockTimeSeconds;
-	let timePerBlock2 = dt / heightDiff;
 
-	// same rule as the homepage (utils.difficultyAdjustmentEstimates): no estimate before 30+ blocks
-	if (blockCount <= 30) {
-		res.json({success:false, error:"Not enough blocks in the current difficulty period for an estimate yet."});
+	const change = pastBlockHeader ? utils.difficultyChangeEstimate(currentBlock, pastBlockHeader) : null;
+
+	if (!change || !change.estimateAvailable) {
+		res.json({success:false, error:"The chain is too young for a difficulty change yet."});
 
 		return;
 	}
 
-	let blockRatioPercent = new Decimal(blockCount / predictedBlockCount).times(100);
-	if (blockRatioPercent > 400) {
-		blockRatioPercent = new Decimal(400);
-	}
-	if (blockRatioPercent < 25) {
-		blockRatioPercent = new Decimal(25);
-	}
-	
-	let diffAdjPercent = 0;
-	if (predictedBlockCount > blockCount) {
-		diffAdjPercent = new Decimal(100).minus(blockRatioPercent).times(-1);
-		//diffAdjPercent = diffAdjPercent * -1;
-
-	} else {
-		diffAdjPercent = blockRatioPercent.minus(new Decimal(100));
-	}
-	
-	res.send(diffAdjPercent.toFixed(2).toString());
+	res.send(change.delta.toFixed(2).toString());
 }));
 
 router.get("/mining/next-block", asyncHandler(async (req, res, next) => {

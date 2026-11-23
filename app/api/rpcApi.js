@@ -278,13 +278,8 @@ function getRawTransaction(txid, blockhash) {
 			// copy the "confirmations" field from genesis block to the genesis-coinbase tx
 			getBlockchainInfo().then(function(blockchainInfoResult) {
 				let result = coins[config.coin].genesisCoinbaseTransactionsByNetwork[global.activeBlockchain];
-				result.confirmations = blockchainInfoResult.blocks;
-
-				// hack: default regtest node returns "0" for number of blocks, despite including a genesis block;
-				// to display this block without errors, tag it with 1 confirmation
-				if (global.activeBlockchain == "regtest" && result.confirmations == 0) {
-					result.confirmations = 1;
-				}
+				// note: "blocks" is the height of the tip, genesis at height 0 counts itself, so a chain of genesis alone gives 1
+				result.confirmations = blockchainInfoResult.blocks + 1;
 
 				resolve(result);
 

@@ -3,7 +3,7 @@
 // FDCX (FearDC) coin definition. Forked from coins/btc.js. FDCX is a Bitcoin Core fork, so the
 // block/tx/merkle machinery is unchanged - only the chain's economics + identity differ:
 //   - flat 64 FDCX/block for heights 1..52,116,287, then 0 (no halving); cap 3,335,442,368
-//   - 1-minute blocks; difficulty retargets every 20,160 blocks (2-week timespan)
+//   - 1-minute blocks; difficulty retargets on every block (ASERT, half-life 288 blocks)
 //   - COIN = 1e8; unit FDCX, atomic unit "fearcent" (src/policy/feerate.h CURRENCY_UNIT/ATOM)
 // The PoW hash is FDCXHash, but the block-IDENTITY hash stays SHA-256d, so the explorer needs no
 // hashing changes - fdcxd validates PoW and the explorer just reads it over RPC.
@@ -166,7 +166,9 @@ module.exports = {
 	maxBlockSize: 1000000,
 	minTxBytes: 166,
 	minTxWeight: 166 * 4,
-	difficultyAdjustmentBlockCount: 20160,   // nPowTargetTimespan(2wk) / nPowTargetSpacing(60s)
+	// difficulty adjusts on every block (ASERT, chainparams nASERTHalfLife = 288 blocks of 60 s, 4.8 hours):
+	// the home page shows the change over one half-life
+	difficultyHalfLifeBlocks: 288,
 	// compact bits of powLimit (chainparams.cpp), the lowest difficulty; it can not adjust below it
 	powLimitBitsByNetwork: {
 		"main": "1e00ffff",

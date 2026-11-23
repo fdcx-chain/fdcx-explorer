@@ -62,10 +62,6 @@
 									span.me-2
 										+funItemIcon
 
-							if (block.height % coinConfig.difficultyAdjustmentBlockCount == 0)
-								span.me-1(title=`This is the first block of difficulty era #${(block.height / coinConfig.difficultyAdjustmentBlockCount).toLocaleString()}`, data-bs-toggle="tooltip")
-									i.bi-info-circle
-
 							a(href=`./block-height/${block.height}`) #{block.height.toLocaleString()}
 						
 
