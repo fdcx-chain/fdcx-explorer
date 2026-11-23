@@ -75,9 +75,11 @@ block/transaction/search pages.
 ## 6. Optional: address balances & history
 
 Out of the box the explorer serves blocks, transactions, and search from the node. Full **address**
-balance/history needs an external address index. Set `BTCEXP_ADDRESS_API=electrum` and point
-`BTCEXP_ELECTRUM_SERVERS` at an Electrum-protocol server for FDCX. Leave `BTCEXP_ADDRESS_API` unset to
-run without address pages.
+balance/history needs an external address index: [fdcx-electrs](https://github.com/fdcx-chain/fdcx-electrs)
+on the same machine. Set `BTCEXP_ADDRESS_API=electrum` and
+`BTCEXP_ELECTRUM_SERVERS=tcp://127.0.0.1:3332` (testnet `13332`). The wallet calls of the API that the
+FearDC client uses (balance, coins, sending, tip checks) need it too. Leave `BTCEXP_ADDRESS_API` unset to
+run without address pages and without the wallet calls.
 
 ## 7. Running as a service
 
