@@ -85,7 +85,7 @@ block content
 			+sendRows(sends)
 
 		h5.mt-4 Failed
-		p.text-muted The last #{maxFailed.toLocaleString()} sends the node refused, at most #{maxFailedPerIp} of one IP.
+		p.text-muted The last #{maxFailed.toLocaleString()} sends the node refused, at most #{maxFailedPerIp} of one IP (IPv6: of one /56).
 
 		if (failed.length == 0)
 			p No failed sends since the last start.

@@ -14,6 +14,7 @@ const hexEnc = require("crypto-js/enc-hex");
 const Decimal = require("decimal.js");
 const markdown = require("markdown-it")();
 const asyncHandler = require("express-async-handler");
+const { ipKeyGenerator } = require("express-rate-limit");
 
 const utils = require('./../app/utils.js');
 const coins = require("./../app/coins.js");
@@ -26,8 +27,10 @@ const rpcApi = require("./../app/api/rpcApi.js");
 // Bounds for visitor input on this router: every height/txid costs RPC calls, every kept result memory.
 const maxListItems = 100;          // heights or txids per request (the explorer's pages send 10-15)
 const maxKeptResults = 50;         // finished summaries kept per kind until fetched, oldest dropped first
+const maxKeptPerVisitor = 3;       // of them one visitor's (IPv6 per /56), its own oldest dropped first
 const maxRunningBuilds = 3;        // summaries being built at the same time, all kinds together
 let runningBuilds = 0;
+const buildingVisitors = new Set(); // visitors with a build running (IPv6 per /56, like the rate limits), one each
 
 function heightList(param) {
 	return String(param).split(",").map(x => parseInt(x)).filter(h => Number.isInteger(h) && h >= 0).slice(0, maxListItems);
@@ -44,33 +47,61 @@ function statusIdOf(req) {
 	return (typeof id === "string" && /^[A-Za-z0-9]{1,32}$/.test(id)) ? id : null;
 }
 
-// keep a value under a visitor-chosen id: at most maxKeptResults ids per map, the oldest go first
-function keep(map, id, value) {
+// who kept each id of a map, in the order the ids came (object keys of digits-only ids are not in that order)
+const keptOwners = new WeakMap(); // map -> Map(id -> visitor)
+
+// keep a value under a visitor-chosen id: at most maxKeptPerVisitor ids of one visitor and maxKeptResults ids per map;
+// a visitor's own oldest goes first, so one visitor can not push out the summaries of others
+function keep(map, id, value, visitor) {
+	let owners = keptOwners.get(map);
+	if (!owners) {
+		owners = new Map();
+		keptOwners.set(map, owners);
+	}
+
 	if (!(id in map)) {
-		const ids = Object.keys(map);
-		if (ids.length >= maxKeptResults) {
-			delete map[ids[0]];
+		const own = [...owners].filter(([, owner]) => owner === visitor).map(([ownId]) => ownId);
+		const oldest = (own.length >= maxKeptPerVisitor) ? own[0] : ((owners.size >= maxKeptResults) ? owners.keys().next().value : null);
+
+		if (oldest != null) {
+			drop(map, oldest);
 		}
+
+		owners.set(id, visitor);
 	}
 
 	map[id] = value;
 }
 
-// start a build, or answer "busy" (true = started; the caller must call buildDone() when finished)
-function tryStartBuild(res) {
-	if (runningBuilds >= maxRunningBuilds) {
+function drop(map, id) {
+	delete map[id];
+
+	const owners = keptOwners.get(map);
+	if (owners) {
+		owners.delete(id);
+	}
+}
+
+// start a build, or answer "busy": gives the visitor (to pass to buildDone() when finished) or null when not started;
+// one visitor builds one summary at a time, so one visitor can not keep all builds busy
+function tryStartBuild(req, res) {
+	const visitor = ipKeyGenerator(req.ip || "", 56);
+
+	if (runningBuilds >= maxRunningBuilds || buildingVisitors.has(visitor)) {
 		res.json({success:false, error:"Busy, please try again shortly."});
 
-		return false;
+		return null;
 	}
 
 	runningBuilds++;
+	buildingVisitors.add(visitor);
 
-	return true;
+	return visitor;
 }
 
-function buildDone() {
+function buildDone(visitor) {
 	runningBuilds = Math.max(0, runningBuilds - 1);
+	buildingVisitors.delete(visitor);
 }
 
 
@@ -165,8 +196,8 @@ router.get("/get-predicted-blocks", asyncHandler(async (req, res, next) => {
 
 		next();
 
-		delete predictedBlocksOutputs[statusId];
-		delete predictedBlocksStatuses[statusId];
+		drop(predictedBlocksOutputs, statusId);
+		drop(predictedBlocksStatuses, statusId);
 
 	} else {
 		res.json({});
@@ -183,7 +214,8 @@ router.get("/build-predicted-blocks", asyncHandler(async (req, res, next) => {
 		return;
 	}
 
-	if (!tryStartBuild(res)) {
+	const builder = tryStartBuild(req, res);
+	if (builder === null) {
 		return;
 	}
 
@@ -191,7 +223,7 @@ router.get("/build-predicted-blocks", asyncHandler(async (req, res, next) => {
 		// long timeout
 		res.connection.setTimeout(600000);
 
-		keep(predictedBlocksStatuses, statusId, {});
+		keep(predictedBlocksStatuses, statusId, {}, builder);
 
 		res.json({success:true, status:"started"});
 
@@ -199,17 +231,17 @@ router.get("/build-predicted-blocks", asyncHandler(async (req, res, next) => {
 
 
 		let output = await coreApi.buildPredictedBlocks(statusId, (update) => {
-			keep(predictedBlocksStatuses, statusId, update);
+			keep(predictedBlocksStatuses, statusId, update, builder);
 		});
 
 		// store summary until it's retrieved via /api/get-predicted-blocks
-		keep(predictedBlocksOutputs, statusId, output);
+		keep(predictedBlocksOutputs, statusId, output, builder);
 
 	} catch (err) {
 		utils.logError("329r7whegee", err);
 
 	} finally {
-		buildDone();
+		buildDone(builder);
 	}
 }));
 
@@ -242,8 +274,8 @@ router.get("/get-mempool-summary", asyncHandler(async (req, res, next) => {
 
 		next();
 
-		delete mempoolSummaries[statusId];
-		delete mempoolSummaryStatuses[statusId];
+		drop(mempoolSummaries, statusId);
+		drop(mempoolSummaryStatuses, statusId);
 
 	} else {
 		res.writeHead(204);
@@ -261,7 +293,8 @@ router.get("/build-mempool-summary", asyncHandler(async (req, res, next) => {
 		return;
 	}
 
-	if (!tryStartBuild(res)) {
+	const builder = tryStartBuild(req, res);
+	if (builder === null) {
 		return;
 	}
 
@@ -269,7 +302,7 @@ router.get("/build-mempool-summary", asyncHandler(async (req, res, next) => {
 		// long timeout
 		res.connection.setTimeout(600000);
 
-		keep(mempoolSummaryStatuses, statusId, {});
+		keep(mempoolSummaryStatuses, statusId, {}, builder);
 
 		// bucket counts become array sizes
 		const ageBuckets = utils.queryInt(req.query.ageBuckets, 100, 1, 200);
@@ -277,11 +310,11 @@ router.get("/build-mempool-summary", asyncHandler(async (req, res, next) => {
 
 
 		let summary = await coreApi.buildMempoolSummary(statusId, ageBuckets, sizeBuckets, (update) => {
-			keep(mempoolSummaryStatuses, statusId, update);
+			keep(mempoolSummaryStatuses, statusId, update, builder);
 		});
 
 		// store summary until it's retrieved via /api/get-mempool-summary
-		keep(mempoolSummaries, statusId, summary);
+		keep(mempoolSummaries, statusId, summary, builder);
 
 
 		res.json({success:true, status:"started"});
@@ -297,7 +330,7 @@ router.get("/build-mempool-summary", asyncHandler(async (req, res, next) => {
 		}
 
 	} finally {
-		buildDone();
+		buildDone(builder);
 	}
 }));
 
@@ -331,8 +364,8 @@ router.get("/get-mining-summary", asyncHandler(async (req, res, next) => {
 
 		next();
 
-		delete miningSummaries[statusId];
-		delete miningSummaryStatuses[statusId];
+		drop(miningSummaries, statusId);
+		drop(miningSummaryStatuses, statusId);
 
 	} else {
 		res.writeHead(204);
@@ -358,7 +391,8 @@ router.get("/build-mining-summary/:startBlock/:endBlock", asyncHandler(async (re
 		return;
 	}
 
-	if (!tryStartBuild(res)) {
+	const builder = tryStartBuild(req, res);
+	if (builder === null) {
 		return;
 	}
 
@@ -366,7 +400,7 @@ router.get("/build-mining-summary/:startBlock/:endBlock", asyncHandler(async (re
 		// long timeout
 		res.connection.setTimeout(600000);
 
-		keep(miningSummaryStatuses, statusId, {});
+		keep(miningSummaryStatuses, statusId, {}, builder);
 
 		res.json({success:true, status:"started"});
 
@@ -375,20 +409,20 @@ router.get("/build-mining-summary/:startBlock/:endBlock", asyncHandler(async (re
 
 
 		let summary = await coreApi.buildMiningSummary(statusId, range.start, range.end, (update) => {
-			keep(miningSummaryStatuses, statusId, update);
+			keep(miningSummaryStatuses, statusId, update, builder);
 		});
 
 		// store summary until it's retrieved via /api/get-mining-summary
-		keep(miningSummaries, statusId, summary);
+		keep(miningSummaries, statusId, summary, builder);
 
 	} catch (err) {
 		utils.logError("4328943ryh44", err);
 
 		// the page polls the status: tell it the build failed
-		keep(miningSummaryStatuses, statusId, {error:"The summary could not be built, please try again shortly."});
+		keep(miningSummaryStatuses, statusId, {error:"The summary could not be built, please try again shortly."}, builder);
 
 	} finally {
-		buildDone();
+		buildDone(builder);
 	}
 }));
 

@@ -1,5 +1,13 @@
 This changelog tracks changes to the public API available at `/api`. It is kept separate from the app changelog, so the API can follow semantic versioning on its own.
 
+##### v1.1.1
+###### 2026-11-28
+
+* Xpub txid search: `gapLimit` at most 20, each address checked counts toward the cost limit of the wallet calls (429 with Retry-After)
+* Address answers can be up to 10 s old, like the wallet calls
+* Wallet balances: each unconfirmed transaction read for `incoming` counts toward the cost limit
+* Wallet history: each transaction read from the node counts toward the cost limit, transactions with up to 100 inputs and outputs are cached (5 before), so a history asked again costs little
+
 ##### v1.1.0
 ###### 2026-11-21
 

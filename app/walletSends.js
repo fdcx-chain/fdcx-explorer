@@ -6,13 +6,14 @@
 
 const bitcoinjs = require('bitcoinjs-lib');
 const Decimal = require("decimal.js");
+const { ipKeyGenerator } = require("express-rate-limit");
 
 const utils = require("./utils.js");
 const coreApi = require("./api/coreApi.js");
 
 // Successful and failed sends are kept apart, so failures can never push real sends out. A transaction sent again
 // (also somebody else's from the mempool) updates its row, so only many different valid transactions fill the list.
-// One IP keeps at most a few failures, so one sender can not fill that list either.
+// One sender keeps at most a few failures (IPv6 per /56, like the rate limits), so one sender can not fill that list either.
 const maxSends = 500;
 const maxFailed = 200;
 const maxFailedPerIp = 20;
@@ -136,12 +137,14 @@ function record(ip, userAgent, hex, txid, error, known) {
 		}
 
 	} else {
+		// note: sender of a failure is its /56 for IPv6, one address of a range is no other sender
+		send.sender = ipKeyGenerator(String(ip || ""), 56);
 		failed.unshift(send);
 
-		// note: oldest failure of this ip goes when it has too many
-		if (failed.filter(old => old.ip == send.ip).length > maxFailedPerIp) {
+		// note: oldest failure of this sender goes when it has too many
+		if (failed.filter(old => old.sender == send.sender).length > maxFailedPerIp) {
 			for (let pos = failed.length - 1; pos >= 0; pos--) {
-				if (failed[pos].ip == send.ip) {
+				if (failed[pos].sender == send.sender) {
 					failed.splice(pos, 1);
 					break;
 				}

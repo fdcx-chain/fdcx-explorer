@@ -1230,7 +1230,8 @@ function sameSiteBack(req) {
 	try {
 		const from = new URL(req.headers.referer);
 
-		if (from.host === req.headers.host) {
+		// note: a path starting with "//" would be read by the browser as another host ("//evil.example/")
+		if (from.host === req.headers.host && !from.pathname.startsWith("//")) {
 			return from.pathname + from.search + from.hash;
 		}
 	} catch (err) {

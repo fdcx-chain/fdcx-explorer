@@ -2,7 +2,7 @@
 // values of the chain the explorer runs on. Entries with a placeholder in "url" and no "testUrl" are
 // shown without a link.
 module.exports = {
-	"version": "1.1.0",
+	"version": "1.1.1",
 	"baseUrl": "/api",
 
 	"routes":[
@@ -124,9 +124,9 @@ module.exports = {
 		{
 			"category":"xpubs",
 			"url":"/xyzpub/txids/$XPUB",
-			"desc":"Returns a list of transaction IDs associated with the given [xyz]pub. Needs an Address API (Electrum protocol server, see .env-sample).",
+			"desc":"Returns a list of transaction IDs associated with the given [xyz]pub. Needs an Address API (Electrum protocol server, see .env-sample). Each address checked counts toward a limit per visitor, shared with the FearDC wallet calls (429 when it is used up).",
 			"optionalParams": {
-				"gapLimit":"Number of unused addresses in a row that ends the search (default 20, at most 100)",
+				"gapLimit":"Number of unused addresses in a row that ends the search (default and at most 20)",
 				"limit":"Forced limit on the number of addresses to search through, both 'receive' and 'change' (at most 1000)"
 			},
 			"testUrl":"/xyzpub/txids/xpub6EuV33a2DXxAhoJTRTnr8qnysu81AA4YHpLY6o8NiGkEJ8KADJ35T64eJsStWsmRf1xXkEANVjXFXnaUKbRtFwuSPCLfDdZwYNZToh4LBCd"

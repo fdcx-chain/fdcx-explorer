@@ -294,11 +294,14 @@ function getAddressTxids(addrScripthash) {
 	return new Promise(function(resolve, reject) {
 		var startTime = new Date().getTime();
 
-		runOnAllServers(function(electrumClient) {
+		allServersCached("blockchainScripthash_getHistory", addrScripthash, function(electrumClient) {
 			return electrumClient.blockchainScripthash_getHistory(addrScripthash);
 
 		}).then(function(results) {
-			debugLog(`getAddressTxids=${utils.ellipsize(JSON.stringify(results), 200)}`);
+			// note: a busy address has a history of many thousand entries, it is turned into text only when this log is on
+			if (debugLog.enabled) {
+				debugLog(`getAddressTxids=${utils.ellipsize(JSON.stringify(results), 200)}`);
+			}
 
 			logStats("blockchainScripthash_getHistory", new Date().getTime() - startTime, true);
 
@@ -342,7 +345,7 @@ function getAddressBalance(addrScripthash) {
 	return new Promise(function(resolve, reject) {
 		var startTime = new Date().getTime();
 
-		runOnAllServers(function(electrumClient) {
+		allServersCached("blockchainScripthash_getBalance", addrScripthash, function(electrumClient) {
 			return electrumClient.blockchainScripthash_getBalance(addrScripthash);
 
 		}).then(function(results) {
@@ -410,7 +413,8 @@ function firstClient() {
 	return Promise.resolve(electrumClients[0]);
 }
 
-// At most this many wallet calls run on Electrum at once, the rest wait in order, so a burst can not flood it.
+// At most this many calls run on Electrum at once (wallet calls and the address calls of the pages), the rest wait
+// in order, so a burst can not flood it.
 const maxInFlight = 16;
 const maxWaiting = 2000; // more waiting calls are refused at once
 let inFlight = 0;
@@ -444,9 +448,9 @@ function giveSlot() {
 // slot is free again and the call fails; for a send that means its outcome is unknown.
 const requestTimeoutMs = 30 * 1000;
 
-function timedRequest(cmd, f) {
+// one Electrum call (the promise run() gives) in a slot, with the time limit
+function slotted(run) {
 	return takeSlot().then(function() {
-		const startTime = new Date().getTime();
 		let released = false;
 
 		const release = function() {
@@ -456,16 +460,7 @@ function timedRequest(cmd, f) {
 			}
 		};
 
-		const call = firstClient().then(f).then(function(result) {
-			logStats(cmd, new Date().getTime() - startTime, true);
-
-			return result;
-
-		}).catch(function(err) {
-			logStats(cmd, new Date().getTime() - startTime, false);
-
-			throw err;
-		});
+		const call = Promise.resolve().then(run);
 
 		const timeout = new Promise(function(resolve, reject) {
 			const timer = setTimeout(() => reject({error: "Electrum server did not answer in time."}), requestTimeoutMs);
@@ -477,14 +472,31 @@ function timedRequest(cmd, f) {
 	});
 }
 
+function timedRequest(cmd, f) {
+	return slotted(function() {
+		const startTime = new Date().getTime();
+
+		return firstClient().then(f).then(function(result) {
+			logStats(cmd, new Date().getTime() - startTime, true);
+
+			return result;
+
+		}).catch(function(err) {
+			logStats(cmd, new Date().getTime() - startTime, false);
+
+			throw err;
+		});
+	});
+}
+
 // Balance and history of one address are kept 10 s, many clients asking for the same one cost one call. The answer
 // is shared, callers must not change it. Unspent outputs are never kept: a payment must not use coins already spent.
 const shortCacheMs = 10 * 1000;
 const shortCacheMax = 10000;
-const shortCache = new Map(); // "call:scripthash" -> {at, promise}, oldest first
+const shortCache = new Map(); // key -> {at, promise}, oldest first
 
-function shortCached(cmd, scripthash, f) {
-	const key = cmd + ":" + scripthash;
+// the answer of make() under key, kept shortCacheMs
+function shortCached(key, make) {
 	const now = Date.now();
 	const hit = shortCache.get(key);
 
@@ -500,7 +512,7 @@ function shortCached(cmd, scripthash, f) {
 		shortCache.delete(shortCache.keys().next().value);
 	}
 
-	const promise = timedRequest(cmd, f).catch(function(err) {
+	const promise = make().catch(function(err) {
 		const kept = shortCache.get(key);
 
 		if (kept && (kept.promise === promise)) { // note: a failed answer is not kept
@@ -522,12 +534,29 @@ function getScripthashUnspent(scripthash) {
 
 // {confirmed, unconfirmed} in the smallest unit
 function getScripthashBalance(scripthash) {
-	return shortCached("blockchainScripthash_getBalance", scripthash, (client) => client.blockchainScripthash_getBalance(scripthash));
+	const cmd = "blockchainScripthash_getBalance";
+
+	return shortCached(cmd + ":" + scripthash, () => timedRequest(cmd, (client) => client.blockchainScripthash_getBalance(scripthash)));
 }
 
 // [{tx_hash, height}]
 function getScripthashHistory(scripthash) {
-	return shortCached("blockchainScripthash_getHistory", scripthash, (client) => client.blockchainScripthash_getHistory(scripthash));
+	const cmd = "blockchainScripthash_getHistory";
+
+	return shortCached(cmd + ":" + scripthash, () => timedRequest(cmd, (client) => client.blockchainScripthash_getHistory(scripthash)));
+}
+
+// Address calls of the pages: on every server like before, in the same slots and kept 10 s like the wallet calls.
+// Answer is [{result, server}] with a copy of each result (an array, or a balance object), so the caller may add,
+// remove, reorder entries or change the balance; the entries of an array are shared and stay as they are.
+function allServersCached(cmd, scripthash, f) {
+	return shortCached("allServers:" + cmd + ":" + scripthash, () => runOnAllServers((client) => slotted(() => f(client)))).then(function(results) {
+		return results.map(function(item) {
+			const result = Array.isArray(item.result) ? item.result.slice() : Object.assign({}, item.result);
+
+			return {result:result, server:item.server};
+		});
+	});
 }
 
 // true when the server has this transaction already, in mempool or in a block; any failure counts as not known

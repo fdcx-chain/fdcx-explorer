@@ -195,6 +195,8 @@ function tryCacheThenRpcApi(cache, cacheKey, cacheMaxAge, rpcApiFunction, cacheC
 	});
 }
 
+const maxCachedTxInOut = 100;
+
 function shouldCacheTransaction(tx) {
 	if (!tx.confirmations) {
 		return false;
@@ -204,15 +206,23 @@ function shouldCacheTransaction(tx) {
 		return false;
 	}
 
-	if (tx.vin != null && tx.vin.length > 5) {
+	// note: payouts of a pool pay many miners in one transaction and fill the wallet history of every miner; up to
+	// 100 inputs and outputs (up to about 100 KB of memory each, the cache holds 1000 transactions) they are kept, so a
+	// history read again costs the node nothing
+	if (tx.vin != null && tx.vin.length > maxCachedTxInOut) {
 		return false;
 	}
 
-	if (tx.vout != null && tx.vout.length > 5) {
+	if (tx.vout != null && tx.vout.length > maxCachedTxInOut) {
 		return false;
 	}
 
 	return true;
+}
+
+// true when getRawTransaction answers this transaction from the memory cache, without asking the node
+function isRawTransactionCached(txid) {
+	return !config.noInmemoryRpcCache && global.txLruCache.has("getRawTransaction-" + txid);
 }
 
 
@@ -2276,6 +2286,7 @@ module.exports = {
 	getBlocksByHash: getBlocksByHash,
 	getBlockByHashWithTransactions: getBlockByHashWithTransactions,
 	getRawTransaction: getRawTransaction,
+	isRawTransactionCached: isRawTransactionCached,
 	getRawTransactions: getRawTransactions,
 	getRawTransactionsWithInputs: getRawTransactionsWithInputs,
 	getRawTransactionsByHeights: getRawTransactionsByHeights,

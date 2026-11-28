@@ -4,6 +4,7 @@ const debug = require("debug");
 const debugLog = debug("btcexp:router");
 
 const fs = require('fs');
+const path = require('path');
 const v8 = require('v8');
 
 const express = require('express');
@@ -158,14 +159,42 @@ router.get('/heapdump', (req, res) => {
 	debugLog(`Heap dump requested...`);
 
 	if ((ip == "127.0.0.1") || (ip == "::1") || (ip == "::ffff:127.0.0.1")) {
-		const filename = `./heapDump-${Date.now()}.heapsnapshot`;
-		const heapdumpStream = v8.getHeapSnapshot();
-		const fileStream = fs.createWriteStream(filename);
-		heapdumpStream.pipe(fileStream);
-		
-		debugLog("Heap dump at startup written to", filename);
+		// note: one file in the cache folder (the app root is read-only), a new dump replaces the last one, so dumps never pile up
+		const filename = path.join(config.filesystemCacheDir, "heapDump.heapsnapshot");
 
-		res.status(200).send({msg: "successfully took a heap dump"});
+		try {
+			if (!fs.existsSync(config.filesystemCacheDir)) {
+				fs.mkdirSync(config.filesystemCacheDir);
+			}
+
+		} catch (err) {
+			res.status(500).send({msg: "Cache folder can not be made: " + err.message});
+
+			return;
+		}
+
+		const fileStream = fs.createWriteStream(filename);
+
+		fileStream.on("error", (err) => {
+			utils.logError("heapDumpWrite", err, {filename:filename});
+
+			if (!res.headersSent) {
+				res.status(500).send({msg: "Heap dump could not be written: " + err.message});
+			}
+		});
+
+		fileStream.on("finish", () => {
+			debugLog("Heap dump written to", filename);
+
+			if (!res.headersSent) {
+				res.status(200).send({msg: "successfully took a heap dump", file: filename});
+			}
+		});
+
+		v8.getHeapSnapshot().pipe(fileStream);
+
+	} else {
+		res.status(404).send("Not found.");
 	}
 });
 

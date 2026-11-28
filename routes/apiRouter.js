@@ -23,6 +23,7 @@ const coreApi = require("./../app/api/coreApi.js");
 const addressApi = require("./../app/api/addressApi.js");
 const xyzpubApi = require("./../app/api/xyzpubApi.js");
 const rpcApi = require("./../app/api/rpcApi.js");
+const costLimit = require("./../app/costLimit.js");
 const apiDocs = require("./../docs/api.js");
 
 
@@ -535,10 +536,11 @@ router.get("/xyzpub/txids/:extendedPubkey", asyncHandler(async (req, res, next) 
 		const extendedPubkey = req.params.extendedPubkey;
 
 		// the search walks addresses until `gapLimit` unused ones in a row: bounded, like `limit` (-1 = all used)
-		let gapLimit = utils.queryInt(req.query.gapLimit, 20, 1, 100);
+		let gapLimit = utils.queryInt(req.query.gapLimit, 20, 1, 20);
 		let limit = utils.queryInt(req.query.limit, -1, -1, 1000);
-		
-		const searchResult = await xyzpubApi.searchXpubTxids(extendedPubkey, gapLimit, limit);
+
+		// each address checked is a node call and two Electrum calls, paid from the visitor's cost budget
+		const searchResult = await xyzpubApi.searchXpubTxids(extendedPubkey, gapLimit, limit, () => costLimit.spend(req, 3));
 
 		let result = {
 			txids: [],
@@ -564,6 +566,15 @@ router.get("/xyzpub/txids/:extendedPubkey", asyncHandler(async (req, res, next) 
 		next();
 
 	} catch (e) {
+		if (e && e.outOfBudget) {
+			res.set("Retry-After", String(costLimit.retryAfter(req)));
+			res.status(429).json({success:false, error:e.error});
+
+			next();
+
+			return;
+		}
+
 		utils.logError("382rdere", e);
 
 		res.json({success:false, error: e.toString()});

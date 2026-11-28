@@ -148,13 +148,12 @@ function getXpubAddresses(extendedPubkey, receiveOrChange=0, limit=20, offset=0)
 }
 
 
-// gapLimit=20, default as per bip32
-async function searchXpubTxids(extendedPubkey, gapLimit=20, addressLimit=-1) {
-	// addressLimit == -1 means we get every address with a transaction and 20 addresses gap at the end. 	
+// gapLimit=20, default as per bip32; spend() is asked before each address is checked (it costs a node call and two
+// Electrum calls), when it answers false the search stops with an error {outOfBudget:true}
+async function searchXpubTxids(extendedPubkey, gapLimit=20, addressLimit=-1, spend=null) {
+	// addressLimit == -1 means we get every address with a transaction and 20 addresses gap at the end.
 	let sort = "desc";
-	
-	let txLimit = 20;
-	let txOffset = 0;
+
 	let addressCount = 0;
 	let gapCounts = {"0": 0, "1": 0};
 	let result = {
@@ -168,50 +167,32 @@ async function searchXpubTxids(extendedPubkey, gapLimit=20, addressLimit=-1) {
 	while ((addressCount < addressLimit) || addressLimit == -1) {
 		for (let receiveOrChange = 0; receiveOrChange <= 1; receiveOrChange++) {
 			if (gapCounts[receiveOrChange] < gapLimit) {
-				txOffset = 0;
+				if (spend && !spend()) {
+					throw {outOfBudget:true, error:"Too many requests, please try again later."};
+				}
 
 				let address = getXpubAddresses(extendedPubkey, receiveOrChange, 1, addressCount)[0];
 				let getAddressResult = await coreApi.getAddress(address);
 
-				if (getAddressResult) {
-					let moreTx = true;
+				// note: Electrum answers the whole history of an address in one call, so all its txids are taken at once
+				let detailsResult = getAddressResult ? await addressApi.getAddressDetails(getAddressResult.address, getAddressResult.scriptPubKey, sort, Number.MAX_SAFE_INTEGER, 0) : null;
 
-					while (moreTx) {
-						let detailsResult = await addressApi.getAddressDetails(getAddressResult.address, getAddressResult.scriptPubKey, sort, txLimit, txOffset);
+				if (detailsResult && detailsResult.addressDetails && detailsResult.addressDetails.txids && detailsResult.addressDetails.txids.length > 0) {
+					gapCounts[receiveOrChange] = 0;
 
-						if (detailsResult && detailsResult.addressDetails && detailsResult.addressDetails.txids) {
-							if (detailsResult.addressDetails.txids.length == 0) {
-								result.emptyAddresses[receiveOrChange == 0 ? "receive" : "change"].push(address);
+					result.usedAddresses.push({
+						addressIndex: addressCount,
+						address: address,
+						type: receiveOrChange == 0 ? "receive" : "change",
+						txids: detailsResult.addressDetails.txids,
+						priorGap: gapCounts[receiveOrChange]
+					});
 
-								gapCounts[receiveOrChange]++;
-								moreTx = false;
+				} else {
+					// no transactions, or no address data (no node answer, no address API): unused, move on
+					result.emptyAddresses[receiveOrChange == 0 ? "receive" : "change"].push(address);
 
-							} else {
-								gapCounts[receiveOrChange] = 0;
-
-								result.usedAddresses.push({
-									addressIndex: addressCount,
-									address: address,
-									type: receiveOrChange == 0 ? "receive" : "change",
-									txids: detailsResult.addressDetails.txids,
-									priorGap: gapCounts[receiveOrChange]
-								});
-
-								if (detailsResult.addressDetails.txids.length < txLimit) {
-									moreTx = false;
-								}
-							}
-						} else {
-							// no address data (e.g. no address API): count it as unused and move on, like an
-							// address without transactions
-							result.emptyAddresses[receiveOrChange == 0 ? "receive" : "change"].push(address);
-
-							gapCounts[receiveOrChange]++;
-							moreTx = false;
-						}
-
-						txOffset += txLimit;
-					}
+					gapCounts[receiveOrChange]++;
 				}
 			}
 		}

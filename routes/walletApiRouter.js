@@ -16,7 +16,6 @@ const router = express.Router();
 const crypto = require("crypto");
 const bitcoinjs = require('bitcoinjs-lib');
 const ecc = require('tiny-secp256k1');
-const { ipKeyGenerator } = require("express-rate-limit");
 
 const Decimal = require("decimal.js");
 
@@ -25,6 +24,7 @@ const config = require("./../app/config.js");
 const coreApi = require("./../app/api/coreApi.js");
 const electrumAddressApi = require("./../app/api/electrumAddressApi.js");
 const walletSends = require("./../app/walletSends.js");
+const costLimit = require("./../app/costLimit.js");
 
 // taproot (bech32m) addresses need the curve library to turn into scripts
 bitcoinjs.initEccLib(ecc);
@@ -43,14 +43,7 @@ const userAgentRegex = /^FearDC\/[0-9]/;
 const hubAgentRegex = /\(compatible; Verlihub\/[0-9]/; // note: hub sends "Mozilla/5.0 (compatible; Verlihub/<version>; ...)"
 const tipPathRegex = /^\/tip\//i;
 
-// Cost limit: the general data limit counts requests, but one request here can make 100 Electrum calls.
-// Each visitor (IPv6 per /56, like the other limits) has this much per rate limit window; a FearDC that polls
-// one address every 30 s uses about 90 in 15 minutes.
-const costBudget = 600;
-const costWindowMs = Number(config.rateLimiting.windowMinutes) * 60 * 1000;
-const costSpent = new Map(); // visitor -> {resetAt, used}
-let costPruneAt = 0;
-
+// cost of one request in the visitor's budget (app/costLimit.js), about the Electrum calls it makes
 function requestCost(req) {
 	if (req.method == "POST") {
 		return 1;
@@ -66,11 +59,15 @@ function requestCost(req) {
 	}
 
 	if (call == "history") {
-		return 10;
+		return 10; // note: plus 1 for each transaction it reads from the node, not from the cache (see the route)
 	}
 
 	if (call == "utxos") {
 		return 4; // note: young coins can need a block read each, blocks are cached
+	}
+
+	if (call == "tip") {
+		return 2; // note: the transaction and the one its first input spends, both read from the node, never cached
 	}
 
 	return 1;
@@ -78,6 +75,24 @@ function requestCost(req) {
 
 function fail(res, status, error) {
 	res.status(status).json({success:false, error:error});
+}
+
+// takes cost from the visitor's budget during a call: when it is used up, the call stops with {outOfBudget:true}
+function charge(req, cost) {
+	if (cost > 0 && !costLimit.spend(req, cost)) {
+		throw {outOfBudget:true};
+	}
+}
+
+// how many of these transactions the node must be asked for, the others come from the cache
+function freshReads(txids) {
+	return [...new Set(txids)].filter(txid => !coreApi.isRawTransactionCached(txid)).length;
+}
+
+// a call stopped by the cost limit: 429 with the time until the budget is full again
+function failOutOfBudget(req, res) {
+	res.set("Retry-After", String(costLimit.retryAfter(req)));
+	fail(res, 429, "Too many requests, please try again later.");
 }
 
 // {address, scripthash} of an address of the active chain, or null when it is not a valid address. Address is the
@@ -147,42 +162,13 @@ router.use((req, res, next) => {
 });
 
 router.use((req, res, next) => {
-	if (!(costWindowMs > 0)) { // note: rate limiting turned off (-1)
-		next();
-
-		return;
-	}
-
-	const now = Date.now();
-
-	if (now >= costPruneAt) {
-		for (const [key, entry] of costSpent) {
-			if (now >= entry.resetAt) {
-				costSpent.delete(key);
-			}
-		}
-
-		costPruneAt = now + 60 * 1000;
-	}
-
-	const key = ipKeyGenerator(req.ip || "", 56);
-	let entry = costSpent.get(key);
-
-	if (!entry || now >= entry.resetAt) {
-		entry = {resetAt:now + costWindowMs, used:0};
-		costSpent.set(key, entry);
-	}
-
-	const cost = requestCost(req);
-
-	if (entry.used + cost > costBudget) {
-		res.set("Retry-After", String(Math.ceil((entry.resetAt - now) / 1000)));
+	if (!costLimit.spend(req, requestCost(req))) {
+		res.set("Retry-After", String(costLimit.retryAfter(req)));
 		fail(res, 429, "Too many requests, please try again later.");
 
 		return;
 	}
 
-	entry.used += cost;
 	next();
 });
 
@@ -254,9 +240,13 @@ router.get("/utxos/:address", async (req, res) => {
 // Smallest units that unconfirmed payments of others bring to the address. "unconfirmed" of Electrum is one net
 // value of own payments going out and payments of others coming in, a wallet needs them apart. A payment is own
 // when its first input is a coin of the address: a wallet signs all inputs of a payment with one key.
-async function incomingOf(history, address) {
+// Each unconfirmed transaction read costs 2 (it and the one its first input spends) from the visitor's budget: when
+// it is used up, nothing is read and the call fails with {outOfBudget:true}.
+async function incomingOf(history, address, req) {
 	const pending = history.filter(item => !(item.height > 0)).slice(0, maxPendingRead);
 	let incoming = 0;
+
+	charge(req, 2 * pending.length);
 
 	await Promise.all(pending.map(async item => {
 		try {
@@ -306,7 +296,7 @@ router.get("/addresses/:addresses", async (req, res) => {
 				electrumAddressApi.getScripthashUnspent(info.scripthash)
 			]);
 
-			const [minedAt, incoming] = await Promise.all([youngMined(unspent, tip), incomingOf(history, info.address)]);
+			const [minedAt, incoming] = await Promise.all([youngMined(unspent, tip), incomingOf(history, info.address, req)]);
 			const immature = unspent.filter(u => minedAt.get(u.height) === u.tx_hash).reduce((sum, u) => sum + u.value, 0);
 
 			return {address:info.address, confirmed:balance.confirmed, unconfirmed:balance.unconfirmed, incoming:incoming, immature:immature, txCount:history.length};
@@ -315,6 +305,12 @@ router.get("/addresses/:addresses", async (req, res) => {
 		res.json({success:true, addresses:results});
 
 	} catch (err) {
+		if (err && err.outOfBudget) {
+			failOutOfBudget(req, res);
+
+			return;
+		}
+
 		utils.logError("walletApi.addresses", err);
 
 		fail(res, 503, errorText(err));
@@ -416,6 +412,8 @@ async function firstInputAddress(tx, address, ownOutputs) {
 // newest transactions of one address with what it received and sent in each (smallest units), for the wallet history.
 // Inputs are matched against outputs of the address's own history; inputs of shown transactions that spend an
 // output older than the read window are read directly, up to maxInputLookups transactions.
+// Each transaction read from the node (not from the cache) costs 1 from the visitor's budget, a history asked again
+// costs little: its confirmed transactions are in the cache.
 router.get("/history/:address", async (req, res) => {
 	const info = addressInfo(String(req.params.address));
 	if (!info) {
@@ -433,6 +431,9 @@ router.get("/history/:address", async (req, res) => {
 		]);
 
 		const read = history.slice().sort((a, b) => historyOrder(b) - historyOrder(a)).slice(0, maxHistoryRead);
+
+		charge(req, freshReads(read.map(item => item.tx_hash)));
+
 		const txs = await coreApi.getRawTransactions(read.map(item => item.tx_hash));
 
 		const ownOutputs = new Map(); // "txid:n" -> smallest units paid to the address
@@ -471,6 +472,8 @@ router.get("/history/:address", async (req, res) => {
 				}
 			});
 		});
+
+		charge(req, freshReads([...unknown]));
 
 		const earlier = await Promise.all([...unknown].map(txid => coreApi.getRawTransaction(txid).catch(() => null)));
 
@@ -513,6 +516,10 @@ router.get("/history/:address", async (req, res) => {
 		});
 
 		// who paid: address of the first input, "coinbase" for a mined block; one lookup per shown transaction, cached
+		const payers = txs.slice(0, maxHistoryShown).filter(tx => tx && tx.vin.length > 0 && !tx.vin[0].coinbase && !ownOutputs.has(`${tx.vin[0].txid}:${tx.vin[0].vout}`));
+
+		charge(req, freshReads(payers.map(tx => tx.vin[0].txid)));
+
 		await Promise.all(shown.map(async (item, index) => {
 			item.from = await firstInputAddress(txs[index], address, ownOutputs);
 		}));
@@ -520,6 +527,12 @@ router.get("/history/:address", async (req, res) => {
 		res.json({success:true, address:address, tip:chainInfo.blocks, txCount:history.length, txs:shown});
 
 	} catch (err) {
+		if (err && err.outOfBudget) {
+			failOutOfBudget(req, res);
+
+			return;
+		}
+
 		utils.logError("walletApi.history", err);
 
 		fail(res, 503, errorText(err));
