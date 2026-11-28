@@ -7,6 +7,7 @@ This changelog tracks changes to the public API available at `/api`. It is kept 
 * Address answers can be up to 10 s old, like the wallet calls
 * Wallet balances: each unconfirmed transaction read for `incoming` counts toward the cost limit
 * Wallet history: each transaction read from the node counts toward the cost limit, transactions with up to 100 inputs and outputs are cached (5 before), so a history asked again costs little
+* Wallet history and tip check: no memo for mined (coinbase) transactions, their OP_RETURN is the witness commitment
 
 ##### v1.1.0
 ###### 2026-11-21

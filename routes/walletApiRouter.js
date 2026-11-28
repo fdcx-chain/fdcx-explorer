@@ -343,6 +343,11 @@ function otherOutputAddress(tx, address) {
 // data of the first OP_RETURN output in hex, "" when there is none; a wallet puts a note of the payer there,
 // FearDC writes "feardc:" and a hash of hub name and nick, so the receiver can tell which user paid
 function memoOf(tx) {
+	// note: OP_RETURN of a mined transaction is the block's witness commitment, no payer wrote it
+	if (tx.vin.length > 0 && tx.vin[0].coinbase) {
+		return "";
+	}
+
 	for (const vout of tx.vout) {
 		const hex = (vout.scriptPubKey && typeof vout.scriptPubKey.hex === "string") ? vout.scriptPubKey.hex : "";
 
