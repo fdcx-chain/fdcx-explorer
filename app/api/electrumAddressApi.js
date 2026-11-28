@@ -122,6 +122,9 @@ function connectToServer(host, port, protocol) {
 
 			statTracker.trackEvent("electrum.disconnected");
 
+			// note: subscriptions belong to the connection, after a reconnect the server knows none of them
+			subscriptions.delete(client);
+
 			let index = electrumClients.indexOf(client);
 
 			if (index > -1) {
@@ -527,23 +530,74 @@ function shortCached(key, make) {
 	return promise;
 }
 
+// Subscriptions of the wallet calls. For an address it is not subscribed to, the Electrum server (electrs) works out
+// history, balance and unspent outputs from all its transactions on every call: seconds for a miner's address with a
+// transaction in every block. A subscribed address it keeps in memory and only adds new blocks and mempool changes,
+// then answers at once. FearDC asks for its address every 30 s, so the wallet calls subscribe to the addresses they
+// are asked for: the most recently asked maxSubscribed of them, the longest unasked is unsubscribed when the list is
+// full. Only the wallet calls do it, an address page or xpub search is seen once and would only push wallets out.
+// The answers are the same with or without a subscription, a failed one only makes that call slower.
+const maxSubscribed = 5000;
+const subscriptions = new Map(); // client -> Map(scripthash -> promise of the subscribe call), longest unasked first
+
+function subscribed(client, scripthash) {
+	let subscribedOf = subscriptions.get(client);
+	if (!subscribedOf) {
+		subscribedOf = new Map();
+		subscriptions.set(client, subscribedOf);
+	}
+
+	const have = subscribedOf.get(scripthash);
+	if (have) {
+		// note: asked again, it goes to the end of the list
+		subscribedOf.delete(scripthash);
+		subscribedOf.set(scripthash, have);
+
+		return have;
+	}
+
+	while (subscribedOf.size >= maxSubscribed) {
+		const oldest = subscribedOf.keys().next().value;
+		subscribedOf.delete(oldest);
+
+		client.request("blockchain.scripthash.unsubscribe", [oldest]).catch(() => {}); // note: lost connection ends all of them anyway
+	}
+
+	const promise = client.blockchainScripthash_subscribe(scripthash).catch(function(err) {
+		if (subscribedOf.get(scripthash) === promise) { // note: next call tries again
+			subscribedOf.delete(scripthash);
+		}
+
+		utils.logError("electrumSubscribe", err, {scripthash:scripthash});
+	});
+
+	subscribedOf.set(scripthash, promise);
+
+	return promise;
+}
+
+// a wallet call of one address: subscribed first (once), then asked
+function onSubscribed(scripthash, ask) {
+	return (client) => subscribed(client, scripthash).then(() => ask(client));
+}
+
 // unspent outputs: [{tx_hash, tx_pos, height (0 = unconfirmed), value (smallest unit)}]
 function getScripthashUnspent(scripthash) {
-	return timedRequest("blockchainScripthash_listunspent", (client) => client.blockchainScripthash_listunspent(scripthash));
+	return timedRequest("blockchainScripthash_listunspent", onSubscribed(scripthash, (client) => client.blockchainScripthash_listunspent(scripthash)));
 }
 
 // {confirmed, unconfirmed} in the smallest unit
 function getScripthashBalance(scripthash) {
 	const cmd = "blockchainScripthash_getBalance";
 
-	return shortCached(cmd + ":" + scripthash, () => timedRequest(cmd, (client) => client.blockchainScripthash_getBalance(scripthash)));
+	return shortCached(cmd + ":" + scripthash, () => timedRequest(cmd, onSubscribed(scripthash, (client) => client.blockchainScripthash_getBalance(scripthash))));
 }
 
 // [{tx_hash, height}]
 function getScripthashHistory(scripthash) {
 	const cmd = "blockchainScripthash_getHistory";
 
-	return shortCached(cmd + ":" + scripthash, () => timedRequest(cmd, (client) => client.blockchainScripthash_getHistory(scripthash)));
+	return shortCached(cmd + ":" + scripthash, () => timedRequest(cmd, onSubscribed(scripthash, (client) => client.blockchainScripthash_getHistory(scripthash))));
 }
 
 // Address calls of the pages: on every server like before, in the same slots and kept 10 s like the wallet calls.

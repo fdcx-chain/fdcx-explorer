@@ -8,6 +8,7 @@ This changelog tracks changes to the public API available at `/api`. It is kept 
 * Wallet balances: each unconfirmed transaction read for `incoming` counts toward the cost limit
 * Wallet history: each transaction read from the node counts toward the cost limit, transactions with up to 100 inputs and outputs are cached (5 before), so a history asked again costs little
 * Wallet history and tip check: no memo for mined (coinbase) transactions, their OP_RETURN is the witness commitment
+* Wallet calls subscribe their address at the Electrum server: an address asked again is answered at once, also one with thousands of transactions
 
 ##### v1.1.0
 ###### 2026-11-21
