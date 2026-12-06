@@ -261,7 +261,15 @@ function getBlockByHash(blockHash) {
 				// the block is pruned, use `getblockheader` instead
 				debugLog('getblock failed, falling back to getblockheader', blockHash, err);
 				return getRpcDataWithParams({method:"getblockheader", parameters:[blockHash]})
-					.then(function(block) { block.tx = []; return block });
+					.then(function(block) {
+						// no header either: height above the tip, unknown hash or node not answering
+						if (!block) {
+							throw new Error(`block not found: ${blockHash}`);
+						}
+
+						block.tx = [];
+						return block;
+					});
 		}).then(function(block) {
 				block.subsidy = coinConfig.blockRewardFunction(block.height, global.activeBlockchain);
 				return block;
