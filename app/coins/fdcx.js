@@ -22,16 +22,15 @@ const GENESIS_COINBASE_SCRIPTSIG = "04ffff001d0104455468652054696d65732030332f4a
 const GENESIS_OUTPUT_HEX = "4104678afdb0fe5548271967f1a67130b7105cd6a828e03909a67962e0ea1f61deb649f6bc3f4cef38c4f35504e51ec112de5c384df7ba0b8d578a4c702b6bf11d5fac";
 const GENESIS_OUTPUT_ASM = "04678afdb0fe5548271967f1a67130b7105cd6a828e03909a67962e0ea1f61deb649f6bc3f4cef38c4f35504e51ec112de5c384df7ba0b8d578a4c702b6bf11d5f OP_CHECKSIG";
 
-// mainnet genesis with its coinbase. Bitcoin's genesis until Day D; then the private tool fdcx-genesis prints this
-// whole block for the mined FDCX genesis (headline coinbase, one OP_RETURN output with 0 FDCX), it replaces the block as it is.
+// mainnet genesis with its coinbase: headline of Day D, one OP_RETURN output with 0 FDCX
 const GENESIS_MAIN = {
-	hash: "000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f", time: 1231006505,
-	txid: GENESIS_COINBASE_TXID,
-	hex: GENESIS_COINBASE_HEX,
-	scriptSig: GENESIS_COINBASE_SCRIPTSIG,
-	size: 204, weight: 816, // no witness: vsize = size
-	value: 50, outputHex: GENESIS_OUTPUT_HEX, outputAsm: GENESIS_OUTPUT_ASM, outputType: "pubkey",
-	text: "The Times 03/Jan/2009 Chancellor on brink of second bailout for banks",
+	hash: "6506e8ca71fe082c25d54137a2fe804abe2212a03d99ab3cb7ef1963fcc18243", time: 1796580000,
+	txid: "4b2bf11fd8c9a17e65e670eef435c42a72e3ddee4936a458289b33d1ef79ea89",
+	hex: "01000000010000000000000000000000000000000000000000000000000000000000000000ffffffff4f04ffff001d010447323032362d31322d30363a2046444358206d61696e6e6574207374617274732061207765656b206166746572207175616e74756d206e6577732073686f6f6b20426974636f696effffffff010000000000000000016a00000000",
+	scriptSig: "04ffff001d010447323032362d31322d30363a2046444358206d61696e6e6574207374617274732061207765656b206166746572207175616e74756d206e6577732073686f6f6b20426974636f696e",
+	size: 140, weight: 560, // no witness: vsize = size
+	value: 0, outputHex: "6a", outputAsm: "OP_RETURN", outputType: "nulldata",
+	text: "2026-12-06: FDCX mainnet starts a week after quantum news shook Bitcoin",
 };
 
 // genesis coinbase of the other networks (Bitcoin's, see above)
