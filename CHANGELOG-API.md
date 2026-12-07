@@ -1,5 +1,10 @@
 This changelog tracks changes to the public API available at `/api`. It is kept separate from the app changelog, so the API can follow semantic versioning on its own.
 
+##### v1.1.2
+###### 2026-12-07
+
+* Block and block header: a height above the tip, an unknown hash or no number answer `{"success":false,"error":"Block not found"}`
+
 ##### v1.1.1
 ###### 2026-11-28
 

@@ -2,7 +2,7 @@
 // values of the chain the explorer runs on. Entries with a placeholder in "url" and no "testUrl" are
 // shown without a link.
 module.exports = {
-	"version": "1.1.1",
+	"version": "1.1.2",
 	"baseUrl": "/api",
 
 	"routes":[

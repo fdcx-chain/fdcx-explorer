@@ -105,14 +105,31 @@ router.get("/blocks/tip/height", asyncHandler(async (req, res, next) => {
 	next();
 }));
 
+// hash of a block that exists, from its hash or height; null for a height above the tip, an unknown hash or no number at all,
+// which a visitor asked for and which is no explorer error, same checks as the block pages
+async function existingBlockHash(hashOrHeight) {
+	if (/^[0-9a-fA-F]{64}$/.test(hashOrHeight)) {
+		const hash = hashOrHeight.toLowerCase();
+
+		return (await coreApi.getBlockHeaderByHash(hash).catch(() => null)) ? hash : null;
+	}
+
+	if (!/^[0-9]+$/.test(hashOrHeight) || parseInt(hashOrHeight) > (await coreApi.getBlockchainInfo()).blocks) {
+		return null;
+	}
+
+	return await coreApi.getBlockHashByHeight(parseInt(hashOrHeight));
+}
+
 router.get("/block/:hashOrHeight", asyncHandler(async (req, res, next) => {
-	const hashOrHeight = req.params.hashOrHeight;
-	let hash = (hashOrHeight.length == 64 ? hashOrHeight : null);
-
 	try {
+		const hash = await existingBlockHash(req.params.hashOrHeight);
 
-		if (hash == null) {
-			hash = await coreApi.getBlockHashByHeight(parseInt(hashOrHeight));
+		if (!hash) {
+			res.json({success:false, error:"Block not found"});
+			next();
+
+			return;
 		}
 
 		const block = await coreApi.getBlockByHash(hash);
@@ -129,12 +146,14 @@ router.get("/block/:hashOrHeight", asyncHandler(async (req, res, next) => {
 }));
 
 router.get("/block/header/:hashOrHeight", asyncHandler(async (req, res, next) => {
-	const hashOrHeight = req.params.hashOrHeight;
-	let hash = (hashOrHeight.length == 64 ? hashOrHeight : null);
-
 	try {
-		if (hash == null) {
-			hash = await coreApi.getBlockHashByHeight(parseInt(hashOrHeight));
+		const hash = await existingBlockHash(req.params.hashOrHeight);
+
+		if (!hash) {
+			res.json({success:false, error:"Block not found"});
+			next();
+
+			return;
 		}
 
 		const block = await coreApi.getBlockHeaderByHash(hash);
