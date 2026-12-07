@@ -1624,11 +1624,6 @@ router.get("/address/:address", asyncHandler(async (req, res, next) => {
 
 			res.locals.addressObj = parseAddressData.parsedAddress;
 			res.locals.addressEncoding = parseAddressData.encoding;
-
-		} else if (parseAddressData.errors) {
-			parseAddressData.errors.forEach(err => {
-				res.locals.pageErrors.push(utils.logError("ParseAddressError", err));
-			});
 		}
 
 
@@ -1648,6 +1643,13 @@ router.get("/address/:address", asyncHandler(async (req, res, next) => {
 			notFound(next, "Address");
 
 			return;
+		}
+
+		// address the node takes but the explorer can not read is an explorer error; a mistyped one ended above as not found
+		if (!parseAddressData.parsedAddress && parseAddressData.errors) {
+			parseAddressData.errors.forEach(err => {
+				res.locals.pageErrors.push(utils.logError("ParseAddressError", err));
+			});
 		}
 
 		res.locals.result.validateaddress = validateaddressResult;

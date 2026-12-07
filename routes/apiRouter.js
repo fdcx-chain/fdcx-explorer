@@ -368,7 +368,7 @@ router.get("/address/:address", asyncHandler(async (req, res, next) => {
 				addressEncoding = "base58";
 
 			} catch (err) {
-				utils.logError("api.AddressParseError-001", err);
+				// address of a visitor that is no address of this kind: answered as invalid below, no explorer error
 			}
 		}
 
@@ -380,7 +380,7 @@ router.get("/address/:address", asyncHandler(async (req, res, next) => {
 				addressEncoding = "bech32";
 
 			} catch (err) {
-				utils.logError("api.AddressParseError-002", err);
+				// address of a visitor that is no address of this kind: answered as invalid below, no explorer error
 			}
 		}
 
@@ -392,7 +392,7 @@ router.get("/address/:address", asyncHandler(async (req, res, next) => {
 				addressEncoding = "bech32m";
 
 			} catch (err) {
-				utils.logError("api.AddressParseError-003", err);
+				// address of a visitor that is no address of this kind: answered as invalid below, no explorer error
 			}
 		}
 

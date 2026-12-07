@@ -1234,8 +1234,9 @@ expressApp.use(function(req, res, next) {
 /// error handlers
 
 const sharedErrorHandler = (req, err) => {
-	if (err && err.message && err.message.includes("Not Found")) {
-		const path = err.toString().substring(err.toString().lastIndexOf(" ") + 1);
+	// unknown page, and block, transaction or address a visitor asked for that does not exist
+	if (err && ((err.status == 404) || (err.message && err.message.includes("Not Found")))) {
+		const path = (req && req.originalUrl) ? req.originalUrl : err.toString().substring(err.toString().lastIndexOf(" ") + 1);
 		const userAgent = req.headers['user-agent'];
 		const crawler = utils.getCrawlerFromUserAgentString(userAgent);
 
