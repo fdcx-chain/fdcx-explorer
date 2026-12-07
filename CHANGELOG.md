@@ -1,3 +1,10 @@
+##### v1.2.1
+###### 2026-12-07
+
+* Block that does not exist shows "not found" instead of an error
+* Mistyped address shows "not found" without errors
+* Pages, blocks, transactions and addresses that are not found count as NotFound in admin, not as errors
+
 ##### v1.2.0
 ###### 2026-11-23
 
