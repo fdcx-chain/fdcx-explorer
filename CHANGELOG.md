@@ -5,6 +5,7 @@
 * Mistyped address shows "not found" without errors
 * Pages, blocks, transactions and addresses that are not found count as NotFound in admin, not as errors
 * Block that does not exist asked for through the API counts as not found, not as an error
+* FearDC payment message: the payer tag shows as hex and the message as text, not as broken characters
 
 ##### v1.2.0
 ###### 2026-11-23

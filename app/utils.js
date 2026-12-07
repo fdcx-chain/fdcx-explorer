@@ -169,6 +169,14 @@ function redirectToConnectPageIfNeeded(req, res) {
 }
 
 function formatHex(hex, outputFormat="utf8") {
+	if (outputFormat == "text" || outputFormat == "utf8") {
+		let memo = feardcMemo(Buffer.from(hex, "hex"));
+
+		if (memo != null) {
+			return memo;
+		}
+	}
+
 	if (outputFormat == "text") {
 		// only the readable runs of 4+ characters (like `strings`), for mostly-binary data:
 		// "02ac00…08666463…" -> "fdcxpool /mined by FearDC/"; empty if none
@@ -188,6 +196,23 @@ function formatHex(hex, outputFormat="utf8") {
 	}
 
 	return Buffer.from(hex, "hex").toString(outputFormat);
+}
+
+// FearDC payment message: "feardc:", 16 bytes that name the payer (hash of hub name and nick), then the message
+// in UTF-8; the hash shows as hex, so its bytes never show as characters: "feardc:7ed402fd… Thanks"
+const feardcMemoPrefix = Buffer.from("feardc:");
+const feardcMemoHashBytes = 16;
+
+function feardcMemo(buf) {
+	let start = feardcMemoPrefix.length;
+
+	if (buf.length < start + feardcMemoHashBytes || !buf.subarray(0, start).equals(feardcMemoPrefix)) {
+		return null;
+	}
+
+	let message = buf.subarray(start + feardcMemoHashBytes).toString("utf8").trim();
+
+	return "feardc:" + buf.subarray(start, start + feardcMemoHashBytes).toString("hex") + (message ? " " + message : "");
 }
 
 // printable ASCII (space..~) and any non-control character from U+00A0 up to U+FFFC, 4 or more in a row
