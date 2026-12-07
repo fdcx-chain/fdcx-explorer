@@ -32,8 +32,7 @@ bitcoinjs.initEccLib(ecc);
 const maxAddresses = 50;         // addresses per request (each costs three Electrum calls)
 const maxTxHexLength = 100000;   // hex characters of a signed transaction (50 KB, a wallet payment is far smaller)
 const maxHistoryShown = 25;      // newest transactions in a history answer
-const maxHistoryRead = 200;      // newest transactions read to find which inputs spent coins of the address
-const maxInputLookups = 100;     // earlier transactions read for inputs of shown ones that spend older coins
+const maxInputLookups = 400;     // transactions read for inputs of own payments shown, a payment of FearDC takes at most 200 coins
 const coinbaseMaturity = 100;    // COINBASE_MATURITY of the node: a mined coin can be spent in a block this many blocks after its own
 const maxUtxos = 1000;           // coins in a utxos answer, largest first; a payment of FearDC takes at most 200
 const maxMemoBytes = 80;         // bytes of OP_RETURN data in a history answer
@@ -59,7 +58,7 @@ function requestCost(req) {
 	}
 
 	if (call == "history") {
-		return 10; // note: plus 1 for each transaction it reads from the node, not from the cache (see the route)
+		return 2; // note: plus 1 for each transaction it reads from the node, not from the cache (see the route)
 	}
 
 	if (call == "utxos") {
@@ -272,7 +271,7 @@ async function incomingOf(history, address, req) {
 
 // balance and transaction count of several addresses at once (for polling: a change means "fetch details"),
 // "immature" is the part of confirmed that comes from mining and can not be spent yet, "incoming" the part of
-// unconfirmed that payments of others bring (the rest is own payments going out)
+// unconfirmed that payments of others bring (the rest is own payments going out), "tip" the height of the chain
 router.get("/addresses/:addresses", async (req, res) => {
 	const addresses = [...new Set(String(req.params.addresses).split(",").filter(a => a.length > 0))];
 	if (addresses.length == 0 || addresses.length > maxAddresses) {
@@ -302,7 +301,7 @@ router.get("/addresses/:addresses", async (req, res) => {
 			return {address:info.address, confirmed:balance.confirmed, unconfirmed:balance.unconfirmed, incoming:incoming, immature:immature, txCount:history.length};
 		}));
 
-		res.json({success:true, addresses:results});
+		res.json({success:true, tip:tip, addresses:results});
 
 	} catch (err) {
 		if (err && err.outOfBudget) {
@@ -414,11 +413,12 @@ async function firstInputAddress(tx, address, ownOutputs) {
 	}
 }
 
-// newest transactions of one address with what it received and sent in each (smallest units), for the wallet history.
-// Inputs are matched against outputs of the address's own history; inputs of shown transactions that spend an
-// output older than the read window are read directly, up to maxInputLookups transactions.
-// Each transaction read from the node (not from the cache) costs 1 from the visitor's budget, a history asked again
-// costs little: its confirmed transactions are in the cache.
+// Newest transactions of one address with what it received and sent in each (smallest units), for the wallet history.
+// "?after=<height>" asks only for transactions of later blocks and unconfirmed ones, a wallet keeps the older ones it
+// has. Read are only the transactions shown, and for each the one its first input spends: it tells who paid, and a
+// payment of the address itself (a wallet signs all inputs of a payment with one key, so its first input is a coin
+// of the address). Only of these own payments all inputs are read, up to maxInputLookups transactions, for what they
+// spent. Each transaction read from the node (not from the cache) costs 1 from the visitor's budget.
 router.get("/history/:address", async (req, res) => {
 	const info = addressInfo(String(req.params.address));
 	if (!info) {
@@ -427,6 +427,14 @@ router.get("/history/:address", async (req, res) => {
 		return;
 	}
 
+	const afterText = (typeof req.query.after === "string") ? req.query.after : "0";
+	if (!/^[0-9]{1,9}$/.test(afterText)) {
+		fail(res, 400, "Give the block height after which transactions are wanted.");
+
+		return;
+	}
+
+	const after = Number(afterText);
 	const {address, scripthash} = info;
 
 	try {
@@ -435,99 +443,76 @@ router.get("/history/:address", async (req, res) => {
 			coreApi.getBlockchainInfo()
 		]);
 
-		const read = history.slice().sort((a, b) => historyOrder(b) - historyOrder(a)).slice(0, maxHistoryRead);
+		// note: unconfirmed ones always come, a wallet can not tell from its own list whether they still wait
+		const read = history.filter(item => !(item.height > 0) || item.height > after).sort((a, b) => historyOrder(b) - historyOrder(a)).slice(0, maxHistoryShown);
 
 		charge(req, freshReads(read.map(item => item.tx_hash)));
 
 		const txs = await coreApi.getRawTransactions(read.map(item => item.tx_hash));
 
-		const ownOutputs = new Map(); // "txid:n" -> smallest units paid to the address
-		const receivedByTxid = {};
+		charge(req, freshReads(txs.filter(tx => tx && tx.vin.length > 0 && !tx.vin[0].coinbase).map(tx => tx.vin[0].txid)));
 
-		txs.forEach(tx => {
-			if (!tx) {
-				return;
+		const payers = await Promise.all(txs.map(tx => firstInputAddress(tx, address, new Map())));
+
+		// note: inputs of a payment of others are never coins of the address
+		const ownInputs = new Set();
+
+		txs.forEach((tx, index) => {
+			if (tx && payers[index] == address) {
+				tx.vin.forEach(vin => {
+					if (ownInputs.size < maxInputLookups) {
+						ownInputs.add(vin.txid);
+					}
+				});
 			}
-
-			let received = 0;
-
-			tx.vout.forEach(vout => {
-				if (vout.scriptPubKey && utils.getVoutAddresses(vout).includes(address)) {
-					const sats = toSats(vout.value);
-
-					ownOutputs.set(`${tx.txid}:${vout.n}`, sats);
-					received += sats;
-				}
-			});
-
-			receivedByTxid[tx.txid] = received;
 		});
 
-		// note: dust can push the coins that a shown transaction spends out of the read window, so its other inputs are read directly
-		const unknown = new Set();
+		charge(req, freshReads([...ownInputs]));
 
-		txs.slice(0, maxHistoryShown).forEach(tx => {
-			if (!tx) {
-				return;
+		const spentTxs = new Map(); // txid -> transaction whose outputs inputs of own payments spend
+		const spentList = await Promise.all([...ownInputs].map(txid => coreApi.getRawTransaction(txid).catch(() => null)));
+
+		spentList.forEach(prevTx => {
+			if (prevTx) {
+				spentTxs.set(prevTx.txid, prevTx);
 			}
-
-			tx.vin.forEach(vin => {
-				if (!vin.coinbase && !ownOutputs.has(`${vin.txid}:${vin.vout}`) && unknown.size < maxInputLookups) {
-					unknown.add(vin.txid);
-				}
-			});
 		});
 
-		charge(req, freshReads([...unknown]));
-
-		const earlier = await Promise.all([...unknown].map(txid => coreApi.getRawTransaction(txid).catch(() => null)));
-
-		earlier.forEach(prevTx => {
-			if (!prevTx) {
-				return;
-			}
-
-			prevTx.vout.forEach(vout => {
-				if (vout.scriptPubKey && utils.getVoutAddresses(vout).includes(address)) {
-					ownOutputs.set(`${prevTx.txid}:${vout.n}`, toSats(vout.value));
-				}
-			});
-		});
-
-		const shown = read.slice(0, maxHistoryShown).map((item, index) => {
+		const shown = read.map((item, index) => {
 			const tx = txs[index];
+			let received = 0;
 			let sent = 0;
 
 			if (tx) {
-				tx.vin.forEach(vin => {
-					const key = `${vin.txid}:${vin.vout}`;
-
-					if (ownOutputs.has(key)) {
-						sent += ownOutputs.get(key);
+				tx.vout.forEach(vout => {
+					if (vout.scriptPubKey && utils.getVoutAddresses(vout).includes(address)) {
+						received += toSats(vout.value);
 					}
 				});
+
+				if (payers[index] == address) {
+					tx.vin.forEach(vin => {
+						const prevTx = spentTxs.get(vin.txid);
+						const prevOut = prevTx ? prevTx.vout[vin.vout] : null;
+
+						if (prevOut && prevOut.scriptPubKey && utils.getVoutAddresses(prevOut).includes(address)) {
+							sent += toSats(prevOut.value);
+						}
+					});
+				}
 			}
 
 			return {
 				txid: item.tx_hash,
 				height: (item.height > 0) ? item.height : 0,
 				time: tx ? (tx.blocktime || tx.time || 0) : 0,
-				received: receivedByTxid[item.tx_hash] || 0,
+				received: received,
 				sent: sent,
-				from: "",
+				from: payers[index],
 				to: tx ? otherOutputAddress(tx, address) : "",
 				memo: tx ? memoOf(tx) : ""
 			};
 		});
-
-		// who paid: address of the first input, "coinbase" for a mined block; one lookup per shown transaction, cached
-		const payers = txs.slice(0, maxHistoryShown).filter(tx => tx && tx.vin.length > 0 && !tx.vin[0].coinbase && !ownOutputs.has(`${tx.vin[0].txid}:${tx.vin[0].vout}`));
-
-		charge(req, freshReads(payers.map(tx => tx.vin[0].txid)));
-
-		await Promise.all(shown.map(async (item, index) => {
-			item.from = await firstInputAddress(txs[index], address, ownOutputs);
-		}));
 
 		res.json({success:true, address:address, tip:chainInfo.blocks, txCount:history.length, txs:shown});
 

@@ -6,6 +6,7 @@
 * Pages, blocks, transactions and addresses that are not found count as NotFound in admin, not as errors
 * Block that does not exist asked for through the API counts as not found, not as an error
 * FearDC payment message: the payer tag shows as hex and the message as text, not as broken characters
+* Wallet history reads only the transactions it shows, a mining wallet no longer runs into the limit per visitor
 
 ##### v1.2.0
 ###### 2026-11-23

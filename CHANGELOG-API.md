@@ -4,6 +4,8 @@ This changelog tracks changes to the public API available at `/api`. It is kept 
 ###### 2026-12-07
 
 * Block and block header: a height above the tip, an unknown hash or no number answer `{"success":false,"error":"Block not found"}`
+* Wallet history: `?after=<height>` gives only transactions of later blocks and unconfirmed ones, only shown transactions are read
+* Wallet balances: `tip` with the height of the chain
 
 ##### v1.1.1
 ###### 2026-11-28
