@@ -201,7 +201,7 @@ module.exports = {
 		{
 			"category":"network",
 			"url":"/nodes",
-			"desc":"Returns the full nodes this explorer's node was connected to in the last 24 hours: how many, how many accept connections, per country (IP geolocation by DB-IP) and per version. Counted every 5 minutes, addresses are never shown."
+			"desc":"Returns this explorer's node and the full nodes it was connected to in the last 24 hours: how many, how many accept connections, per country (IP geolocation by DB-IP) and per version. Counted every 5 minutes, addresses are never shown."
 		},
 
 

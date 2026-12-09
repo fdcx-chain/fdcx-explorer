@@ -1,7 +1,7 @@
 "use strict";
 
-// Nodes of the network as this node sees them: every peer that serves the chain (services NETWORK or
-// NETWORK_LIMITED) is kept for 24 hours and counted per country with the free DB-IP country database.
+// Nodes of the network as this node sees them: this node and every peer that serves the chain (services
+// NETWORK or NETWORK_LIMITED) are kept for 24 hours and counted per country with the free DB-IP country database.
 // Only counts leave this file (/api/nodes), never addresses. The seen list and the database live in the
 // file cache folder, so a restart keeps the last 24 hours.
 
@@ -30,8 +30,8 @@ const VERSIONS_SHOWN = 20;
 const geoFile = path.join(config.filesystemCacheDir, "dbip-country-lite.csv.gz");
 const seenFile = path.join(config.filesystemCacheDir, "nodes-seen.json");
 
-// key (IPv4 address, IPv6 /64 prefix, or hidden service name) -> {t: last seen (s), n: network,
-// r: 1 once this node connected out to it (it accepts connections), v: user agent}
+// key (IPv4 address, IPv6 /64 prefix, hidden service name, or "self") -> {t: last seen (s), n: network,
+// r: 1 once this node connected out to it (it accepts connections), v: user agent, s: 1 for this node}
 let seen = new Map();
 let geo = null;          // {v4s, v4e, v4c, v6s, v6e, v6c, codes, date (of the download)}
 let geoLoading = false;
@@ -165,6 +165,9 @@ function countryOf(key) {
 		code = (i >= 0 && high <= geo.v6e[i]) ? geo.codes[geo.v6c[i]] : null;
 	} else {
 		const n = ipv4ToInt(key);
+		if (n === null) {
+			return null;                           // this node without a public address ("self")
+		}
 		i = lastIndexAtMost(geo.v4s, n);
 		code = (i >= 0 && n <= geo.v4e[i]) ? geo.codes[geo.v4c[i]] : null;
 	}
@@ -312,7 +315,11 @@ function loadSeen() {
 		const now = Date.now() / 1000;
 		for (const [k, v] of Object.entries(data)) {
 			if (v && typeof v.t == "number" && now - v.t < KEEP_SECS) {
-				seen.set(k, {t: v.t, n: String(v.n || ""), r: v.r ? 1 : 0, v: cleanSubver(v.v)});
+				const entry = {t: v.t, n: String(v.n || ""), r: v.r ? 1 : 0, v: cleanSubver(v.v)};
+				if (v.s) {
+					entry.s = 1;
+				}
+				seen.set(k, entry);
 			}
 		}
 	} catch (e) {
@@ -345,15 +352,35 @@ async function refresh() {
 	}
 
 	const now = Math.floor(Date.now() / 1000);
-	const exclude = config.nodesExclude;
 	const connected = new Set();
+
+	// this node is one of them too: its public address (IPv4 first) gives its country
+	try {
+		const info = await rpcApi.getNetworkInfo();
+		const addresses = (info.localaddresses || []).map(a => String(a.address || ""));
+		const own = addresses.find(a => ipv4ToInt(a) !== null)
+			|| addresses.find(a => ipv6High(a) !== null)
+			|| addresses.find(a => /\.(onion|i2p)$/.test(a));
+		let key = "self";
+		if (own) {
+			key = ipv4ToInt(own) !== null ? own : (ipv6High(own) !== null ? "6:" + ipv6High(own).toString(16) : "h:" + own);
+		}
+		for (const [k, v] of seen) {
+			if (v.s && k != key) {
+				seen.delete(k);                    // its address changed, it stays one node
+			}
+		}
+		seen.set(key, {t: now, n: "self", r: (info.connections_in > 0) ? 1 : 0, v: cleanSubver(info.subversion), s: 1});
+	} catch (e) {
+		utils.logError("nodesnetworkinfo", `getnetworkinfo failed, this node is counted as before: ${e.message || e}`);
+	}
 
 	for (const peer of (peers || [])) {
 		if (!isFullNode(peer)) {
 			continue;                              // crawlers and light clients do not serve the chain
 		}
 		const key = keyOf(peer);
-		if (!key || exclude.has(hostOf(peer.addr || ""))) {
+		if (!key) {
 			continue;
 		}
 		connected.add(key);
