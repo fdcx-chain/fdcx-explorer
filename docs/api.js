@@ -2,7 +2,7 @@
 // values of the chain the explorer runs on. Entries with a placeholder in "url" and no "testUrl" are
 // shown without a link.
 module.exports = {
-	"version": "1.1.2",
+	"version": "1.2.0",
 	"baseUrl": "/api",
 
 	"routes":[
@@ -193,6 +193,15 @@ module.exports = {
 			"url":"/mempool/fees",
 			"desc":"Returns recommended fee rates in fearcent/vB for the next block, ~30 min, ~1 hr, and ~1 day (at most 1008 blocks, the node's estimate limit).",
 			"example": {"nextBlock":17,"30min":9,"60min":9,"1day":9}
+		},
+
+
+
+		// network
+		{
+			"category":"network",
+			"url":"/nodes",
+			"desc":"Returns the full nodes this explorer's node was connected to in the last 24 hours: how many, how many accept connections, per country (IP geolocation by DB-IP) and per version. Counted every 5 minutes, addresses are never shown."
 		},
 
 

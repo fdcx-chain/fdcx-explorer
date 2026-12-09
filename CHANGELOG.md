@@ -1,3 +1,8 @@
+##### v1.3.0
+###### 2026-12-09
+
+* Node count: the node's peers of the last 24 hours per country, for feardc.net, through `/api/nodes`
+
 ##### v1.2.1
 ###### 2026-12-07
 

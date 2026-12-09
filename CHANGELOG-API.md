@@ -1,5 +1,10 @@
 This changelog tracks changes to the public API available at `/api`. It is kept separate from the app changelog, so the API can follow semantic versioning on its own.
 
+##### v1.2.0
+###### 2026-12-09
+
+* Nodes `/api/nodes`: full nodes seen in the last 24 hours, how many accept connections, per country and per version, no addresses
+
 ##### v1.1.2
 ###### 2026-12-07
 

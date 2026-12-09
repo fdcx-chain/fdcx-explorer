@@ -90,6 +90,7 @@ const axios = require("axios");
 const qrcode = require("qrcode");
 const addressApi = require("./app/api/addressApi.js");
 const electrumAddressApi = require("./app/api/electrumAddressApi.js");
+const nodeCount = require("./app/nodeCount.js");
 const appStats = require("./app/appStats.js");
 const auth = require('./app/auth.js');
 const sso = require('./app/sso.js');
@@ -580,6 +581,10 @@ async function onRpcConnectionVerified(getnetworkinfo, getblockchaininfo) {
 	// UTXO pull
 	refreshUtxoSetSummary();
 	setInterval(refreshUtxoSetSummary, 30 * 60 * 1000);
+
+
+	// nodes of the network per country (/api/nodes)
+	nodeCount.start();
 
 
 

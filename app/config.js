@@ -134,6 +134,11 @@ module.exports = {
 
 	filesystemCacheDir: (process.env.BTCEXP_FILESYSTEM_CACHE_DIR || path.join(process.cwd(),"./cache")),
 
+	// node count of /api/nodes: peers of this node over 24 hours, per country (DB-IP country database,
+	// downloaded once a month into filesystemCacheDir); own boxes can be left out by address
+	nodeCount: ((process.env.BTCEXP_NODE_COUNT || "true").toLowerCase() != "false"),
+	nodesExclude: new Set((process.env.BTCEXP_NODES_EXCLUDE || "").split(",").map(x => x.trim()).filter(x => x.length > 0)),
+
 	noTxIndexSearchDepth: (+process.env.BTCEXP_NOTXINDEX_SEARCH_DEPTH || 3),
 
 	cdn: {

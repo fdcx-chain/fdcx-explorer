@@ -24,6 +24,7 @@ const addressApi = require("./../app/api/addressApi.js");
 const xyzpubApi = require("./../app/api/xyzpubApi.js");
 const rpcApi = require("./../app/api/rpcApi.js");
 const costLimit = require("./../app/costLimit.js");
+const nodeCount = require("./../app/nodeCount.js");
 const apiDocs = require("./../docs/api.js");
 
 
@@ -923,6 +924,22 @@ router.get("/mempool/fees", asyncHandler(async (req, res, next) => {
 
 
 
+
+
+/// NETWORK
+
+router.get("/nodes", function(req, res, next) {
+	const summary = nodeCount.getSummary();
+
+	if (summary) {
+		res.json(summary);
+
+	} else {
+		res.status(503).json({success: false, error: (config.nodeCount ? "Nodes not counted yet" : "Node count is off")});
+	}
+
+	next();
+});
 
 
 /// PRICE
