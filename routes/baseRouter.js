@@ -1514,6 +1514,24 @@ router.get("/tx/:transactionId", asyncHandler(async (req, res, next) => {
 
 		await utils.awaitPromises(promises);
 
+		// the transaction can leave the mempool between reading it and reading its mempool entry: read it again, a mined one shows with its block
+		if (tx.confirmations == null && !res.locals.mempoolDetails) {
+			try {
+				const txAgain = await rpcApi.getRawTransaction(txid);
+
+				if (txAgain && txAgain.confirmations && txAgain.blockhash) {
+					res.locals.result.getblock = await rpcApi.getRpcDataWithParams({method:'getblockheader', parameters:[txAgain.blockhash]});
+
+					tx.confirmations = txAgain.confirmations;
+					tx.blockhash = txAgain.blockhash;
+					tx.blocktime = txAgain.blocktime;
+					tx.time = txAgain.time;
+				}
+			} catch (err) {
+				utils.logError("tx.leftMempool", err, {txid:txid});
+			}
+		}
+
 		if (global.specialTransactions && global.specialTransactions[txid]) {
 			let funInfo = global.specialTransactions[txid];
 

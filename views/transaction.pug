@@ -95,7 +95,10 @@ block content
 								span.text-danger Unconfirmed
 									
 							+summaryItem("First Seen", "The time when this transaction entered your node's mempool.")
-								+timestamp(mempoolDetails.entry.time)
+								if (mempoolDetails)
+									+timestamp(mempoolDetails.entry.time)
+								else
+									span.text-muted Left the mempool
 
 							+summaryItem("RBF", "Whether this unconfirmed transaction is replaceable using Replace-By-Fee.")
 								- var replaceable = false;
@@ -107,7 +110,7 @@ block content
 								if (replaceable)
 									span.text-success Yes
 
-								else if (mempoolDetails.ancestors.length > 0)
+								else if (mempoolDetails && mempoolDetails.ancestors.length > 0)
 									span.border-dotted(title="RBF may be signaled explicitly or implicitly. This transaction does not explicitly opt in, but if any of its unconfirmed ancestor transactions are replaceable then this one is too.", data-bs-toggle="tooltip") Not explicit…
 									a.ms-2(href="https://github.com/bitcoin/bips/blob/master/bip-0125.mediawiki#summary", data-bs-toggle="tooltip", title="More info about RBF", target="_blank")
 										i.bi-info-circle

@@ -2,6 +2,7 @@
 ###### 2026-12-11
 
 * Signed messages use FDCX's own prefix, like FearDC Core 32.1.1
+* Transaction page no longer fails when the transaction is mined while the page loads
 
 ##### v1.3.0
 ###### 2026-12-09
