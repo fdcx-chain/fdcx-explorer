@@ -531,9 +531,9 @@ function shortCached(key, make) {
 }
 
 // Subscriptions of the wallet calls. For an address it is not subscribed to, the Electrum server (electrs) works out
-// history, balance and unspent outputs from all its transactions on every call: seconds for a miner's address with a
-// transaction in every block. A subscribed address it keeps in memory and only adds new blocks and mempool changes,
-// then answers at once. FearDC asks for its address every 30 s, so the wallet calls subscribe to the addresses they
+// history, balance and unspent outputs from all its transactions: seconds for a miner's address with a transaction in
+// every block. It keeps big unsubscribed ones up to its own limit, any other is worked out again on every call.
+// A subscribed address it keeps in memory and only adds new blocks and mempool changes, then answers at once. FearDC asks for its address every 30 s, so the wallet calls subscribe to the addresses they
 // are asked for: the most recently asked maxSubscribed of them, the longest unasked is unsubscribed when the list is
 // full. Only the wallet calls do it, an address page or xpub search is seen once and would only push wallets out.
 // The answers are the same with or without a subscription, a failed one only makes that call slower.

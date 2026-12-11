@@ -1,3 +1,8 @@
+##### v1.3.1
+###### 2026-12-11
+
+* Signed messages use FDCX's own prefix, like FearDC Core 32.1.1
+
 ##### v1.3.0
 ###### 2026-12-09
 

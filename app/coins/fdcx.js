@@ -192,11 +192,11 @@ module.exports = {
 	// address encoding per chain (src/kernel/chainparams.cpp), in bitcoinjs network format. Extended keys
 	// keep Bitcoin's BIP32 version bytes (xpub/tpub), so only the address bytes and bech32 prefix differ.
 	addressNetworksByNetwork: {
-		"main":     { messagePrefix:"\x18Bitcoin Signed Message:\n", bech32:"fdcx",  pubKeyHash:35,  scriptHash:40,  wif:163 },
-		"test":     { messagePrefix:"\x18Bitcoin Signed Message:\n", bech32:"tfdcx", pubKeyHash:111, scriptHash:196, wif:239 },
-		"testnet4": { messagePrefix:"\x18Bitcoin Signed Message:\n", bech32:"tfdcx", pubKeyHash:111, scriptHash:196, wif:239 },
-		"signet":   { messagePrefix:"\x18Bitcoin Signed Message:\n", bech32:"tfdcx", pubKeyHash:111, scriptHash:196, wif:239 },
-		"regtest":  { messagePrefix:"\x18Bitcoin Signed Message:\n", bech32:"rfdcx", pubKeyHash:111, scriptHash:196, wif:239 },
+		"main":     { messagePrefix:"\x15FDCX Signed Message:\n",    bech32:"fdcx",  pubKeyHash:35,  scriptHash:40,  wif:163 },
+		"test":     { messagePrefix:"\x15FDCX Signed Message:\n",    bech32:"tfdcx", pubKeyHash:111, scriptHash:196, wif:239 },
+		"testnet4": { messagePrefix:"\x15FDCX Signed Message:\n",    bech32:"tfdcx", pubKeyHash:111, scriptHash:196, wif:239 },
+		"signet":   { messagePrefix:"\x15FDCX Signed Message:\n",    bech32:"tfdcx", pubKeyHash:111, scriptHash:196, wif:239 },
+		"regtest":  { messagePrefix:"\x15FDCX Signed Message:\n",    bech32:"rfdcx", pubKeyHash:111, scriptHash:196, wif:239 },
 	},
 
 	// FDCX has no halving: emission is flat 64 to block EMISSION_END, then 0. We model that as a single
