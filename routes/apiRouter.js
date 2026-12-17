@@ -24,6 +24,7 @@ const addressApi = require("./../app/api/addressApi.js");
 const xyzpubApi = require("./../app/api/xyzpubApi.js");
 const rpcApi = require("./../app/api/rpcApi.js");
 const costLimit = require("./../app/costLimit.js");
+const buildLimit = require("./../app/buildLimit.js");
 const nodeCount = require("./../app/nodeCount.js");
 const apiDocs = require("./../docs/api.js");
 
@@ -181,7 +182,7 @@ router.get("/tx/:txid", asyncHandler(async (req, res, next) => {
 	let txInputLimit = (res.locals.crawlerBot) ? 3 : -1;
 
 	try {
-		let results = await coreApi.getRawTransactionsWithInputs([txid], txInputLimit);
+		let results = await coreApi.getRawTransactionsWithInputs([txid], txInputLimit, undefined, (count) => costLimit.spend(req, count));
 		let outJson = results.transactions[0];
 		let txInputs = results.txInputsByTransaction[txid] || {};
 		
@@ -863,9 +864,22 @@ router.get("/mining/miner-summary", asyncHandler(async (req, res, next) => {
 		return;
 	}
 
-	const summary = await coreApi.buildMiningSummary(null, range.start, range.end, null);
+	// a build of not yet read blocks is long: it counts with the builds of the explorer's pages (app/buildLimit.js)
+	const builder = buildLimit.tryStart(req);
+	if (builder === null) {
+		res.json({success:false, error:"Busy, please try again shortly."});
 
-	res.json(summary);
+		return;
+	}
+
+	try {
+		const summary = await coreApi.buildMiningSummary(null, range.start, range.end, null);
+
+		res.json(summary);
+
+	} finally {
+		buildLimit.done(builder);
+	}
 }));
 
 

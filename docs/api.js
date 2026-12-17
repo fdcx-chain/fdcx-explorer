@@ -2,7 +2,7 @@
 // values of the chain the explorer runs on. Entries with a placeholder in "url" and no "testUrl" are
 // shown without a link.
 module.exports = {
-	"version": "1.2.0",
+	"version": "1.2.1",
 	"baseUrl": "/api",
 
 	"routes":[
@@ -48,7 +48,7 @@ module.exports = {
 		{
 			"category":"transactions",
 			"url":"/tx/$TXID",
-			"desc":"Returns the details of the transaction with the given txid.",
+			"desc":"Returns the details of the transaction with the given txid. Inputs past the first 50 count toward a limit per visitor, shared with the FearDC wallet calls; when it is used up only the first inputs carry their address and value.",
 			"testUrl": "/tx/$GENESIS_TXID"
 		},
 		{
@@ -164,7 +164,7 @@ module.exports = {
 		{
 			"category":"mining",
 			"url":"/mining/miner-summary",
-			"desc":"Returns which miners mined the blocks of the given period, with their block counts, subsidies and fees.",
+			"desc":"Returns which miners mined the blocks of the given period (at most 30 days), with their block counts, subsidies and fees. One summary per visitor at a time and a few in all: otherwise the answer is 'Busy, please try again shortly.'",
 			"optionalParams": {
 				"since":"Use the form 'Nd' to specify the number of day to look back (e.g. 'since=7d' will analyze the last 7 days)",
 				"startHeight+endHeight":"Use these 2 parameters to specify a custom start/end height (e.g. 'startHeight=0&endHeight=24' to analyze the first 25 blocks)"

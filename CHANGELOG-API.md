@@ -1,5 +1,11 @@
 This changelog tracks changes to the public API available at `/api`. It is kept separate from the app changelog, so the API can follow semantic versioning on its own.
 
+##### v1.2.1
+###### 2026-12-17
+
+* Miner summary: at most 30 days, one summary per visitor at a time and a few in all, otherwise `{"success":false,"error":"Busy, please try again shortly."}`
+* Transaction: inputs past the first 50 count toward the cost limit of the wallet calls; when it is used up only the first inputs carry their address and value
+
 ##### v1.2.0
 ###### 2026-12-09
 

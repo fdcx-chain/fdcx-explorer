@@ -14,7 +14,6 @@ const hexEnc = require("crypto-js/enc-hex");
 const Decimal = require("decimal.js");
 const markdown = require("markdown-it")();
 const asyncHandler = require("express-async-handler");
-const { ipKeyGenerator } = require("express-rate-limit");
 
 const utils = require('./../app/utils.js');
 const coins = require("./../app/coins.js");
@@ -22,22 +21,22 @@ const config = require("./../app/config.js");
 const coreApi = require("./../app/api/coreApi.js");
 const addressApi = require("./../app/api/addressApi.js");
 const rpcApi = require("./../app/api/rpcApi.js");
+const costLimit = require("./../app/costLimit.js");
+const buildLimit = require("./../app/buildLimit.js");
 
 
 // Bounds for visitor input on this router: every height/txid costs RPC calls, every kept result memory.
 const maxListItems = 100;          // heights or txids per request (the explorer's pages send 10-15)
 const maxKeptResults = 50;         // finished summaries kept per kind until fetched, oldest dropped first
 const maxKeptPerVisitor = 3;       // of them one visitor's (IPv6 per /56), its own oldest dropped first
-const maxRunningBuilds = 3;        // summaries being built at the same time, all kinds together
-let runningBuilds = 0;
-const buildingVisitors = new Set(); // visitors with a build running (IPv6 per /56, like the rate limits), one each
 
 function heightList(param) {
 	return String(param).split(",").map(x => parseInt(x)).filter(h => Number.isInteger(h) && h >= 0).slice(0, maxListItems);
 }
 
+// each txid once: every one is read from the node with its inputs
 function txidList(param) {
-	return String(param).split(",").map(utils.asHash).filter(t => t.length == 64).slice(0, maxListItems);
+	return [...new Set(String(param).split(",").map(utils.asHash).filter(t => t.length == 64))].slice(0, maxListItems);
 }
 
 // the status id the page made up (letters/digits), or null
@@ -82,26 +81,20 @@ function drop(map, id) {
 	}
 }
 
-// start a build, or answer "busy": gives the visitor (to pass to buildDone() when finished) or null when not started;
-// one visitor builds one summary at a time, so one visitor can not keep all builds busy
+// start a build, or answer "busy": gives the visitor (to pass to buildDone() when finished) or null when not started
+// (app/buildLimit.js)
 function tryStartBuild(req, res) {
-	const visitor = ipKeyGenerator(req.ip || "", 56);
+	const visitor = buildLimit.tryStart(req);
 
-	if (runningBuilds >= maxRunningBuilds || buildingVisitors.has(visitor)) {
+	if (visitor === null) {
 		res.json({success:false, error:"Busy, please try again shortly."});
-
-		return null;
 	}
-
-	runningBuilds++;
-	buildingVisitors.add(visitor);
 
 	return visitor;
 }
 
 function buildDone(visitor) {
-	runningBuilds = Math.max(0, runningBuilds - 1);
-	buildingVisitors.delete(visitor);
+	buildLimit.done(visitor);
 }
 
 
@@ -486,7 +479,7 @@ router.get("/raw-tx-with-inputs/:txid", function(req, res, next) {
 
 	let promises = [];
 
-	promises.push(coreApi.getRawTransactionsWithInputs([txid]));
+	promises.push(coreApi.getRawTransactionsWithInputs([txid], -1, undefined, (count) => costLimit.spend(req, count)));
 
 	Promise.all(promises).then(function(results) {
 		res.json(results);
@@ -510,7 +503,7 @@ router.get("/block-tx-summaries/:blockHash/:blockHeight/:txids", function(req, r
 	let results = [];
 
 	promises.push(new Promise(function(resolve, reject) {
-		coreApi.buildBlockAnalysisData(blockHeight, blockHash, txids, 0, results, resolve);
+		coreApi.buildBlockAnalysisData(blockHeight, blockHash, txids, 0, results, resolve, (count) => costLimit.spend(req, count));
 	}));
 
 	Promise.all(promises).then(function() {

@@ -25,6 +25,7 @@ const GEO_MAX_AGE_MS = 32 * 24 * 60 * 60 * 1000; // DB-IP publishes a new file a
 const GEO_RETRY_MS = 6 * 60 * 60 * 1000;       // a failed download is tried again after this
 const GEO_MAX_BYTES = 64 * 1024 * 1024;
 const SUBVER_MAX = 64;
+const MAX_INBOUND_PER_48 = 4;                  // IPv6 /64 networks of one /48 counted while they only connected in
 const VERSIONS_SHOWN = 20;
 
 const geoFile = path.join(config.filesystemCacheDir, "dbip-country-lite.csv.gz");
@@ -375,6 +376,18 @@ async function refresh() {
 		utils.logError("nodesnetworkinfo", `getnetworkinfo failed, this node is counted as before: ${e.message || e}`);
 	}
 
+	// a customer gets a /48 with many /64 networks: of its nodes that only connected in (never reached by this node)
+	// MAX_INBOUND_PER_48 count
+	const net48Of = (key) => key.startsWith("6:") ? (BigInt("0x" + key.substring(2)) >> 16n).toString(16) : null;
+	const inboundPer48 = new Map();
+	let skipped = 0;
+	for (const [k, v] of seen) {
+		const net = net48Of(k);
+		if (net !== null && !v.r && !v.s) {
+			inboundPer48.set(net, (inboundPer48.get(net) || 0) + 1);
+		}
+	}
+
 	for (const peer of (peers || [])) {
 		if (!isFullNode(peer)) {
 			continue;                              // crawlers and light clients do not serve the chain
@@ -385,12 +398,23 @@ async function refresh() {
 		}
 		connected.add(key);
 		const old = seen.get(key);
+		const net = net48Of(key);
+		if (net !== null && peer.inbound && !old) {
+			if ((inboundPer48.get(net) || 0) >= MAX_INBOUND_PER_48) {
+				skipped++;
+				continue;
+			}
+			inboundPer48.set(net, (inboundPer48.get(net) || 0) + 1);
+		}
 		seen.set(key, {
 			t: now,
 			n: peer.network,
 			r: (old && old.r) || !peer.inbound ? 1 : 0,
 			v: cleanSubver(peer.subver)
 		});
+	}
+	if (skipped > 0) {
+		utils.logError("nodesinboundlimit", `${skipped} connected nodes not counted: their IPv6 /48 has ${MAX_INBOUND_PER_48} counted that only connected in`);
 	}
 
 	for (const [k, v] of seen) {

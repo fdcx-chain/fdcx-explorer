@@ -52,7 +52,16 @@ function requestCost(req) {
 	const call = String(parts[1] || "").toLowerCase(); // note: express routes are case insensitive
 
 	if (call == "addresses") {
-		const count = String(parts[2] || "").split(",").filter(a => a.length > 0).length;
+		// note: counted on the decoded list, like the route reads it
+		let list = String(parts[2] || "");
+		try {
+			list = decodeURIComponent(list);
+
+		} catch (err) {
+			// a broken escape: express refuses the request before the route
+		}
+
+		const count = list.split(",").filter(a => a.length > 0).length;
 
 		return 3 * Math.min(maxAddresses, Math.max(1, count)); // note: young coins can need a block read each, blocks are cached
 	}

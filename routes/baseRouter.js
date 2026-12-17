@@ -27,6 +27,7 @@ const coreApi = require("./../app/api/coreApi.js");
 const addressApi = require("./../app/api/addressApi.js");
 const rpcApi = require("./../app/api/rpcApi.js");
 const adminOnly = require("./../app/adminAuth.js");
+const costLimit = require("./../app/costLimit.js");
 
 const forceCsrf = csrfApi({ ignoreMethods: [] });
 
@@ -534,6 +535,13 @@ router.get("/blocks", asyncHandler(async (req, res, next) => {
 
 		if (req.query.limit) {
 			limit = parseInt(req.query.limit);
+
+			// limit page sizes on a public explorer (every block on the page costs node RPC calls)
+			if (!req.authenticated && limit > config.site.browseBlocksPageSize) {
+				limit = config.site.browseBlocksPageSize;
+
+				res.locals.userMessage = "Block page size limited to " + config.site.browseBlocksPageSize + ". If this is your site, you can change or disable this limit in the site config.";
+			}
 		}
 
 		if (req.query.offset) {
@@ -819,6 +827,17 @@ router.get("/xyzpub/:extendedPubkey", asyncHandler(async (req, res, next) => {
 		let allAddresses = [res.locals.receiveAddresses, res.locals.changeAddresses];
 		res.locals.receiveAddresses = [];
 		res.locals.changeAddresses = [];
+
+		// each address looked up is a node call and two Electrum calls, paid from the visitor's cost budget like the
+		// xpub API; without it the page shows the key without addresses
+		const lookups = allAddresses.reduce((count, list) => count + (list ? list.length : 0), 0);
+		if (lookups > 0 && !costLimit.spend(req, 3 * lookups)) {
+			allAddresses = [];
+
+			res.set("Retry-After", String(costLimit.retryAfter(req)));
+			res.locals.userMessage = "Too many requests, please try again later.";
+		}
+
 		for (let i = 0; i < allAddresses.length; i++) {
 			// Duplicate addresses and change them to addressDetails objects with 3 properties (address, balanceSat, txCount)
 			let addresses = [...allAddresses[i]];
@@ -1296,74 +1315,6 @@ router.get("/predicted-blocks", asyncHandler(async (req, res, next) => {
 	}
 }));
 
-router.get("/predicted-blocks-old", asyncHandler(async (req, res, next) => {
-	try {
-		const mempoolTxids = await utils.timePromise("predicted-blocks.getAllMempoolTxids", coreApi.getAllMempoolTxids());
-		let mempoolTxSummaries = await coreApi.getMempoolTxSummaries(mempoolTxids, Math.random().toString(36).substr(2, 5), (x) => {});
-
-		const blockTemplate = {weight: 0, totalFees: new Decimal(0), vB: 0, txCount:0, txids: []};
-		const blocks = [];
-		
-		mempoolTxSummaries.sort((a, b) => {
-			let aFeeRate = (a.f + a.af) / (a.w + a.asz * 4);
-			let bFeeRate = (b.f + b.af) / (b.w + b.asz * 4);
-
-			if (aFeeRate > bFeeRate) {
-				return -1;
-
-			} else if (aFeeRate < bFeeRate) {
-				return 1;
-
-			} else {
-				return a.key.localeCompare(b.key);
-			}
-		});
-
-		res.locals.topTxs = mempoolTxSummaries.slice(0, 20);
-
-		let currentBlock = Object.assign({}, blockTemplate);
-
-		for (let i = 0; i < mempoolTxSummaries.length; i++) {
-			const tx = mempoolTxSummaries[i];
-
-			tx.frw = tx.f / tx.w;
-			tx.fr = tx.f / tx.sz;
-
-			if ((currentBlock.weight + tx.w) > coinConfig.maxBlockWeight) {
-				// this tx doesn't fit in the current block we're building
-				// so let's finish this one up and add it to the list
-				currentBlock.avgFee = currentBlock.totalFees.dividedBy(currentBlock.txCount);
-				currentBlock.avgFeeRate = currentBlock.totalFees.dividedBy(currentBlock.vB);
-
-				blocks.push(currentBlock);
-
-				// ...and start a new block
-				currentBlock = Object.assign({}, blockTemplate);
-				console.log(JSON.stringify(currentBlock));
-			}
-
-			currentBlock.txCount++;
-			currentBlock.weight += tx.w;
-			currentBlock.totalFees = currentBlock.totalFees.plus(new Decimal(tx.f));
-			currentBlock.vB += tx.sz;
-			//currentBlock.txids.push(tx.key);
-		}
-
-		res.locals.projectedBlocks = blocks;
-
-		res.render("predicted-blocks");
-
-		next();
-
-	} catch (err) {
-		res.locals.pageErrors.push(utils.logError("234efuewgew", err));
-
-		res.render("predicted-blocks");
-
-		next();
-	}
-}));
-
 router.get("/block-analysis/:blockHashOrHeight", function(req, res, next) {
 	let blockHashOrHeight = utils.asHashOrHeight(req.params.blockHashOrHeight);
 
@@ -1471,16 +1422,17 @@ router.get("/tx/:transactionId", asyncHandler(async (req, res, next) => {
 		res.locals.result = {};
 
 		let txInputLimit = (res.locals.crawlerBot) ? 3 : -1;
+		const spendReads = (count) => costLimit.spend(req, count);
 
-		let txPromise = req.query.blockHeight ? 
+		let txPromise = req.query.blockHeight ?
 				async () => {
 					const block = await coreApi.getBlockByHeight(parseInt(req.query.blockHeight));
 					res.locals.block = block;
-					return await coreApi.getRawTransactionsWithInputs([txid], txInputLimit, block.hash);
+					return await coreApi.getRawTransactionsWithInputs([txid], txInputLimit, block.hash, spendReads);
 				}
 				:
 				async () => {
-					return await coreApi.getRawTransactionsWithInputs([txid], txInputLimit);
+					return await coreApi.getRawTransactionsWithInputs([txid], txInputLimit, undefined, spendReads);
 				};
 
 		const rawTxResult = await utils.timePromise("tx.getRawTransactionsWithInputs", txPromise, perfResults);
@@ -1496,7 +1448,7 @@ router.get("/tx/:transactionId", asyncHandler(async (req, res, next) => {
 
 
 		promises.push(utils.timePromise("tx.getTxUtxos", async () => {
-			res.locals.utxos = await coreApi.getTxUtxos(tx);
+			res.locals.utxos = await coreApi.getTxUtxos(tx, spendReads);
 		}, perfResults));
 
 		if (tx.confirmations == null) {
@@ -2191,6 +2143,13 @@ router.get("/mempool-transactions", asyncHandler(async (req, res, next) => {
 
 		if (req.query.limit) {
 			limit = parseInt(req.query.limit);
+
+			// limit page sizes on a public explorer (every transaction on the page costs node RPC calls)
+			if (!req.authenticated && limit > config.site.browseMempoolTransactionsPageSize) {
+				limit = config.site.browseMempoolTransactionsPageSize;
+
+				res.locals.userMessage = "Transaction page size limited to " + config.site.browseMempoolTransactionsPageSize + ". If this is your site, you can change or disable this limit in the site config.";
+			}
 		}
 
 		if (req.query.offset) {

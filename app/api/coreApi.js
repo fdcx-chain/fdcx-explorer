@@ -50,7 +50,8 @@ const miningSummaryCaches = [];
 global.miscLruCache = cacheUtils.lruCache(config.slowDeviceMode ? 200 : 1000);
 global.blockLruCache = cacheUtils.lruCache(config.slowDeviceMode ? 200 : 1000);
 global.txLruCache = cacheUtils.lruCache(config.slowDeviceMode ? 200 : 1000);
-global.miningSummaryLruCache = cacheUtils.lruCache(config.slowDeviceMode ? 500 : 4500);
+// note: holds the 30 days a mining summary reads at most (and a day more), so a summary built again reads only new blocks
+global.miningSummaryLruCache = cacheUtils.lruCache(Math.max(config.slowDeviceMode ? 500 : 4500, Math.ceil(31 * 24 * 60 * 60 / coins[config.coin].targetBlockTimeSeconds)));
 
 global.lruCaches = [ global.miscLruCache, global.blockLruCache, global.txLruCache, global.miningSummaryLruCache ];
 
@@ -196,6 +197,7 @@ function tryCacheThenRpcApi(cache, cacheKey, cacheMaxAge, rpcApiFunction, cacheC
 }
 
 const maxCachedTxInOut = 100;
+const freeTxReads = 50; // inputs or outputs of one transaction a visitor reads for free, more cost from its budget (app/costLimit.js)
 
 function shouldCacheTransaction(tx) {
 	if (!tx.confirmations) {
@@ -290,6 +292,35 @@ function getBlockStatsByHeight(height) {
 
 
 const utxoSetFileCache = utils.fileCache(config.filesystemCacheDir, `utxo-set`);
+let utxoSetCounting = null; // the count of the UTXO set running now, callers meanwhile wait for it
+
+// counts the UTXO set (a scan of the whole set without coinstatsindex) and keeps it on disk; null when the node gave none
+async function countUtxoSet(useCoinStatsIndexIfAvailable) {
+	const utxoSetSummary = await rpcApi.getUtxoSetSummary(useCoinStatsIndexIfAvailable);
+
+	if (utxoSetSummary && utxoSetSummary.total_amount) {
+		if (useCoinStatsIndexIfAvailable && global.getindexinfo && global.getindexinfo.coinstatsindex) {
+			utxoSetSummary.usingCoinStatsIndex = true;
+
+		} else {
+			utxoSetSummary.usingCoinStatsIndex = false;
+		}
+
+		utxoSetSummary.lastUpdated = Date.now();
+
+		try {
+			utxoSetFileCache.writeJson(utxoSetSummary);
+
+		} catch (e) {
+			utils.logError("h32uheifehues", e);
+		}
+
+		return utxoSetSummary;
+
+	} else {
+		return null;
+	}
+}
 
 function getUtxoSetSummary(useCoinStatsIndexIfAvailable=true, useCacheIfAvailable=true) {
 	return tryCacheThenRpcApi(miscCache, "getUtxoSetSummary", FIFTEEN_MIN, async () => {
@@ -303,30 +334,14 @@ function getUtxoSetSummary(useCoinStatsIndexIfAvailable=true, useCacheIfAvailabl
 			return utxoSetSummary;
 
 		} else {
-			utxoSetSummary = await rpcApi.getUtxoSetSummary(useCoinStatsIndexIfAvailable);
-
-			if (utxoSetSummary && utxoSetSummary.total_amount) {
-				if (useCoinStatsIndexIfAvailable && global.getindexinfo && global.getindexinfo.coinstatsindex) {
-					utxoSetSummary.usingCoinStatsIndex = true;
-
-				} else {
-					utxoSetSummary.usingCoinStatsIndex = false;
-				}
-
-				utxoSetSummary.lastUpdated = Date.now();
-
-				try {
-					utxoSetFileCache.writeJson(utxoSetSummary);
-					
-				} catch (e) {
-					utils.logError("h32uheifehues", e);
-				}
-
-				return utxoSetSummary;
-
-			} else {
-				return null;
+			// note: one count at a time, requests that come while it runs get its result
+			if (!utxoSetCounting) {
+				utxoSetCounting = countUtxoSet(useCoinStatsIndexIfAvailable).finally(() => {
+					utxoSetCounting = null;
+				});
 			}
+
+			return await utxoSetCounting;
 		}
 	});
 }
@@ -967,11 +982,18 @@ function getSummarizedTransactionOutput(txid, voutIndex) {
 	return tryCacheThenRpcApi(txCache, `txoSummary-${txid}-${voutIndex}`, FIFTEEN_MIN, rpcApiFunction, function() { return true; });
 }
 
-async function getTxUtxos(tx) {
+// spent or not of each output; spendReads (optional) takes the visitor's cost of the outputs past the first freeTxReads
+// (each is a node call), when it is not left those are not checked and get false (no mark on the page), not null (spent)
+async function getTxUtxos(tx, spendReads=null) {
 	const promises = [];
+	let checked = tx.vout.length;
+
+	if (spendReads && checked > freeTxReads && !spendReads(checked - freeTxReads)) {
+		checked = freeTxReads;
+	}
 
 	for (let i = 0; i < tx.vout.length; i++) {
-		promises.push(getUtxo(tx.txid, i));
+		promises.push((i < checked) ? getUtxo(tx.txid, i) : Promise.resolve(false));
 	}
 
 	return Promise.all(promises);
@@ -1035,7 +1057,7 @@ async function getRawTransactionsByHeights(txids, blockHeightsByTxid) {
 	}))
 }
 
-function buildBlockAnalysisData(blockHeight, blockHash, txids, txIndex, results, callback) {
+function buildBlockAnalysisData(blockHeight, blockHash, txids, txIndex, results, callback, spendReads=null) {
 	if (txIndex >= txids.length) {
 		callback();
 
@@ -1044,10 +1066,10 @@ function buildBlockAnalysisData(blockHeight, blockHash, txids, txIndex, results,
 
 	let txid = txids[txIndex];
 
-	getRawTransactionsWithInputs([txid], -1, blockHash).then(function(txData) {
+	getRawTransactionsWithInputs([txid], -1, blockHash, spendReads).then(function(txData) {
 		results.push(summarizeBlockAnalysisData(blockHeight, txData.transactions[0], txData.txInputsByTransaction[txid]));
-		
-		buildBlockAnalysisData(blockHeight, blockHash, txids, txIndex + 1, results, callback);
+
+		buildBlockAnalysisData(blockHeight, blockHash, txids, txIndex + 1, results, callback, spendReads);
 	});
 }
 
@@ -1094,7 +1116,8 @@ function summarizeBlockAnalysisData(blockHeight, tx, inputs) {
 				sequence: tx.vin[i].sequence
 			};
 
-			if (inputs) {
+			// note: inputs past the ones the visitor's cost allowed are not read, they have no value here
+			if (inputs && inputs[i]) {
 				let inputVout = inputs[i];
 
 				txSummary.totalInput = txSummary.totalInput.plus(new Decimal(inputVout.value));
@@ -1142,7 +1165,9 @@ function summarizeBlockAnalysisData(blockHeight, tx, inputs) {
 	return txSummary;
 }
 
-function getRawTransactionsWithInputs(txids, maxInputs=-1, blockhash) {
+// spendReads (optional) takes the visitor's cost of the inputs past the first freeTxReads of each transaction (each is
+// a node call): when it is not left, only the first txMaxInput inputs are read, like for crawlers
+function getRawTransactionsWithInputs(txids, maxInputs=-1, blockhash, spendReads=null) {
 	// Get just the transactions without their prevouts when txindex is disabled
 	if (!global.txindexAvailable) {
 		return getRawTransactions(txids, blockhash)
@@ -1152,12 +1177,26 @@ function getRawTransactionsWithInputs(txids, maxInputs=-1, blockhash) {
 	return new Promise(function(resolve, reject) {
 		getRawTransactions(txids, blockhash).then(function(transactions) {
 			let maxInputsTracked = config.site.txMaxInput;
-			
+
 			if (maxInputs <= 0) {
 				maxInputsTracked = 1000000;
 
 			} else if (maxInputs > 0) {
 				maxInputsTracked = maxInputs;
+			}
+
+			if (spendReads) {
+				let paidReads = 0;
+
+				for (let i = 0; i < transactions.length; i++) {
+					if (transactions[i] && transactions[i].vin) {
+						paidReads += Math.max(0, Math.min(maxInputsTracked, transactions[i].vin.length) - freeTxReads);
+					}
+				}
+
+				if (paidReads > 0 && !spendReads(paidReads)) {
+					maxInputsTracked = Math.min(maxInputsTracked, config.site.txMaxInput);
+				}
 			}
 
 			let vinIds = [];

@@ -1,3 +1,13 @@
+##### v1.3.2
+###### 2026-12-17
+
+* Block and mempool transaction pages keep the page size of the site
+* Miner summary API counts with the summary builds of the pages, the last 30 days of blocks stay in memory
+* Transactions with many inputs or outputs and the xpub page count their node calls toward the limit per visitor
+* UTXO set is counted once while more requests wait for it
+* Node count: at most 4 networks of one IPv6 /48 that only connect in
+* Old projected blocks page removed
+
 ##### v1.3.1
 ###### 2026-12-11
 
