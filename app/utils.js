@@ -178,18 +178,19 @@ function formatHex(hex, outputFormat="utf8") {
 	}
 
 	if (outputFormat == "text") {
-		// only the readable runs of 4+ characters (like `strings`), for mostly-binary data:
-		// "02ac00…08666463…" -> "fdcxpool /mined by FearDC/"; empty if none
-		return readableRuns(Buffer.from(hex, "hex"));
+		// data that is text as a whole (OP_RETURN message): text shows as text, bytes show as hex,
+		// so anything else is empty here and the caller shows hex
+		return wholeText(Buffer.from(hex, "hex"));
 	}
 
 	if (outputFormat == "script") {
 		// a script (coinbase scriptSig): the readable runs of each pushed item, so push-length bytes
 		// never join the text (the genesis "The Times…" push has length 0x45 = "E"); bytes that are not
-		// a clean push sequence fall back to "text"
+		// a clean push sequence give the readable runs of all bytes (like `strings`):
+		// "02ac00…08666463…" -> "fdcxpool /mined by FearDC/"; empty if none
 		let items = scriptPushes(Buffer.from(hex, "hex"));
 		if (items == null) {
-			return formatHex(hex, "text");
+			return readableRuns(Buffer.from(hex, "hex"));
 		}
 
 		return items.map(item => readableRuns(item)).filter(Boolean).join(" ");
@@ -222,6 +223,20 @@ function readableRuns(buf) {
 	let runs = buf.toString("utf8").match(readableCharsRegex);
 
 	return runs ? runs.map(run => run.trim()).filter(Boolean).join(" ") : "";
+}
+
+// the same characters, the whole data
+const readableTextRegex = new RegExp("^[ -~" + String.fromCharCode(0xa0) + "-" + String.fromCharCode(0xfffc) + "]+$");
+
+// the data as text when all of it is valid UTF-8 of readable characters, else empty
+function wholeText(buf) {
+	let text = buf.toString("utf8");
+
+	if (!Buffer.from(text, "utf8").equals(buf) || !readableTextRegex.test(text)) {
+		return "";
+	}
+
+	return text.trim();
 }
 
 // data of each push in a script (OP_0/OP_1..16 and other opcodes push no data bytes), or null when

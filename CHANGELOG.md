@@ -1,3 +1,9 @@
+##### v1.3.3
+###### 2026-12-18
+
+* OP_RETURN data shows as text only when all of it is text, other data shows as hex, not as broken characters
+* Fixed: confirmations of a transaction or block and the link to the next block stayed as first read for up to 15 minutes, now counted from the current tip
+
 ##### v1.3.2
 ###### 2026-12-17
 

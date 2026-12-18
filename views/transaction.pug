@@ -380,7 +380,7 @@ block content
 
 												- var asm = vout.scriptPubKey.asm;
 												- asm = asm.substring("OP_RETURN ".length);
-												+hexDataDisplay(asm, (vout.scriptPubKey.hex.startsWith("6a24aa21a9ed") ? "hex" : "text,utf8,hex"))
+												+hexDataDisplay(asm, (vout.scriptPubKey.hex.startsWith("6a24aa21a9ed") ? "hex" : "text,hex"))
 
 											else
 												each chunk, chunkIndex in chunks

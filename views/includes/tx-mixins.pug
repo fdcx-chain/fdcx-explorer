@@ -264,7 +264,7 @@ mixin txIoDetails(tx, txInputs, totalIOValues, blockHeight, options={})
 									+primaryBadge("OP_RETURN")
 
 								.my-2
-									+hexDataDisplay(vout.scriptPubKey.asm.substring("OP_RETURN ".length), "text,utf8,hex")
+									+hexDataDisplay(vout.scriptPubKey.asm.substring("OP_RETURN ".length), "text,hex")
 
 							else if (vout.scriptPubKey.type)
 								span.d-none.d-sm-inline

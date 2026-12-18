@@ -1,6 +1,6 @@
 {
 	"name": "fdcx-explorer",
-	"version": "1.3.2",
+	"version": "1.3.3",
 	"description": "FearDC (FDCX) block explorer",
 	"private": true,
 	"bin": "bin/cli.js",

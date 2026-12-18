@@ -813,10 +813,86 @@ function getMempoolTxids(limit, offset) {
 	});
 }
 
+// a block, header or transaction from the cache holds the confirmations of the moment the node was asked; they are
+// counted again from the current tip (at most about 12 s old) on every read, a block also gets its next block once
+// there is one;
+// items the node calls not in the main chain (confirmations -1) and unconfirmed ones stay as they are; a page with
+// many transactions shares one tip read and one header read per block (the cache has no shared read of its own)
+const tipRead = { promise: null, at: 0 };
+const blockHeightReads = new Map();
+
+function currentTipHeight() {
+	const now = Date.now();
+
+	if (tipRead.promise == null || now - tipRead.at > 2 * ONE_SEC) {
+		tipRead.at = now;
+		tipRead.promise = getBlockchainInfo().then(function(info) {
+			return info.blocks;
+		});
+		tipRead.promise.catch(function() {
+			tipRead.promise = null;
+		});
+	}
+
+	return tipRead.promise;
+}
+
+function blockHeightOf(blockhash) {
+	let read = blockHeightReads.get(blockhash);
+
+	if (read == null) {
+		read = getBlockHeaderByHash(blockhash).then(function(header) {
+			return header.height;
+		}).finally(function() {
+			blockHeightReads.delete(blockhash);
+		});
+		blockHeightReads.set(blockhash, read);
+	}
+
+	return read;
+}
+
+async function freshChainPosition(item, height) {
+	if (item == null || height == null || !(item.confirmations > 0)) {
+		return item;
+	}
+
+	item.confirmations = Math.max(1, await currentTipHeight() - height + 1);
+
+	return item;
+}
+
+async function freshBlock(block) {
+	if (block == null) {
+		return block;
+	}
+
+	await freshChainPosition(block, block.height);
+
+	if (block.confirmations > 1 && !block.nextblockhash) {
+		try {
+			block.nextblockhash = await getBlockHashByHeight(block.height + 1);
+
+		} catch (e) {
+			utils.logError("fdcxnextblock", e, {height:block.height});
+		}
+	}
+
+	return block;
+}
+
+async function freshTransaction(tx) {
+	if (tx == null || !tx.blockhash || !(tx.confirmations > 0)) {
+		return tx;
+	}
+
+	return freshChainPosition(tx, await blockHeightOf(tx.blockhash));
+}
+
 function getBlockByHeight(blockHeight) {
 	return tryCacheThenRpcApi(blockCache, "getBlockByHeight-" + blockHeight, FIFTEEN_MIN, function() {
 		return rpcApi.getBlockByHeight(blockHeight);
-	});
+	}).then(freshBlock);
 }
 
 function getBlockHashByHeight(blockHeight) {
@@ -844,13 +920,13 @@ function getBlocksByHeight(blockHeights) {
 function getBlockHeaderByHash(hash) {
 	return tryCacheThenRpcApi(blockCache, "getBlockHeaderByHash-" + hash, FIFTEEN_MIN, function() {
 		return rpcApi.getBlockHeaderByHash(hash);
-	});
+	}).then(freshBlock);
 }
 
 function getBlockHeaderByHeight(blockHeight) {
 	return tryCacheThenRpcApi(blockCache, "getBlockHeaderByHeight-" + blockHeight, FIFTEEN_MIN, function() {
 		return rpcApi.getBlockHeaderByHeight(blockHeight);
-	});
+	}).then(freshBlock);
 }
 
 // the block the difficulty change is measured from: one ASERT half-life before the tip, never the genesis (its
@@ -913,7 +989,7 @@ function getBlocksStatsByHeight(blockHeights) {
 function getBlockByHash(blockHash) {
 	return tryCacheThenRpcApi(blockCache, "getBlockByHash-" + blockHash, FIFTEEN_MIN, function() {
 		return rpcApi.getBlockByHash(blockHash);
-	});
+	}).then(freshBlock);
 }
 
 function getBlocksByHash(blockHashes) {
@@ -943,7 +1019,7 @@ function getRawTransaction(txid, blockhash) {
 		return rpcApi.getRawTransaction(txid, blockhash);
 	};
 
-	return tryCacheThenRpcApi(txCache, "getRawTransaction-" + txid, FIFTEEN_MIN, rpcApiFunction, shouldCacheTransaction);
+	return tryCacheThenRpcApi(txCache, "getRawTransaction-" + txid, FIFTEEN_MIN, rpcApiFunction, shouldCacheTransaction).then(freshTransaction);
 }
 
 /*
